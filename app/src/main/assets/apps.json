@@ -346,7 +346,7 @@
       "amd64"
     ],
     "images": {
-      "server": "antlafarge/jdownloader:alpine-openjdk21"
+      "server": "antlafarge/jdownloader@sha256:156fb3ed352c279e2f5e31c18e10ff4ce51b9cc5dda9d6971d37eb4d9f679a0b"
     },
     "install": "true",
     "uninstall": "true",
