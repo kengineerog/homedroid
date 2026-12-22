@@ -37,6 +37,12 @@ object LlamaBackendsCore {
         else -> null
     }
 
+    /** Ask llama.cpp to select as many GPU layers as fit, keeping the rest on the CPU. */
+    fun gpuDeviceArgs(device: String): List<String> {
+        require(backendForDevice(device) != null) { "Unknown llama.cpp GPU device: $device" }
+        return listOf("--device", device, "--gpu-layers", "auto", "--fit", "on")
+    }
+
     fun gpuUnsupported(exitCode: Int, output: String): Boolean =
         exitCode == 134 || output.contains("Vulkan 1.2 required", ignoreCase = true)
 
