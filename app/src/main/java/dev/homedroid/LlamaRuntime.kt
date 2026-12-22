@@ -108,7 +108,8 @@ class LlamaRuntime(context: Context) {
         if (!next.renameTo(dir)) return "Couldn't install the runtime"
         old.deleteRecursively()
         devices = null
-        prefs.edit().remove("devices").apply()
+        benchmark = null
+        prefs.edit().remove("devices").remove("benchmark").apply()
         return null
     }
 
@@ -235,18 +236,20 @@ class LlamaRuntime(context: Context) {
         return when (device) { "cpu" -> cpu; "gpu" -> gpu ?: cpu; else -> listOfNotNull(cpu, gpu).maxOrNull() }
     }
 
-    /** llama-server's device flags for the current choice. */
-    fun deviceArgs(): List<String> = deviceChoice().args
-
-    /** The isolated runtime folder matching the selected device. */
-    fun serverDir(): File {
+    /** Selects device flags and the matching runtime folder from one consistent snapshot. */
+    fun serverLaunch(): Pair<List<String>, File> {
         val choice = deviceChoice()
-        return when {
+        val runDir = when {
             choice.cpuOnly -> cpuDir()
             choice.backend != null -> backendDir(choice.backend)
             else -> dir
         }
+        return choice.args to runDir
     }
+
+    fun deviceArgs(): List<String> = serverLaunch().first
+
+    fun serverDir(): File = serverLaunch().second
 
     private data class DeviceChoice(
         val args: List<String>,
