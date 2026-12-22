@@ -54,8 +54,31 @@ class AiConfig(ctx: Context) {
         set(v) = prefs.edit().putString("local_model", v).apply()
 
     var contextSize: Int
-        get() = prefs.getInt("context", 4096)
-        set(v) = prefs.edit().putInt("context", v).apply()
+        get() {
+            val extended = if (prefs.contains("context_extended")) prefs.getInt("context_extended", 4096) else null
+            val legacy = prefs.getInt("context", LlamaSettingsCore.LEGACY_DEFAULT_CONTEXT_TOKENS)
+            val snapshot = if (prefs.contains("context_legacy_snapshot")) {
+                prefs.getInt("context_legacy_snapshot", legacy)
+            } else null
+            val value = LlamaSettingsCore.storedContextSize(extended, legacy, snapshot)
+            if (extended != null && snapshot != null && legacy != snapshot) {
+                val mirror = LlamaSettingsCore.legacyContextSize(value)
+                prefs.edit()
+                    .putInt("context_extended", value)
+                    .putInt("context", mirror)
+                    .putInt("context_legacy_snapshot", mirror)
+                    .apply()
+            }
+            return value
+        }
+        set(v) {
+            val legacy = LlamaSettingsCore.legacyContextSize(v)
+            prefs.edit()
+                .putInt("context_extended", v)
+                .putInt("context", legacy)
+                .putInt("context_legacy_snapshot", legacy)
+                .apply()
+        }
 
     var cacheType: String
         get() = prefs.getString("cache_type", "q8_0")!!
