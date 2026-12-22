@@ -387,7 +387,7 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
       if ('modelsDir' in b) {
         const allowed = [null, '/storage/7A1B-22F0/Android/data/dev.homedroid/files/models'];
         if (!allowed.includes(nextModelsDir)) fail(400, 'Pick one of the offered locations');
-        if (nextModelsDir !== a.modelsDir && a.download?.state === 'running') fail(409, 'Wait for the download to finish');
+        if (nextModelsDir !== a.modelsDir && ['running', 'checking'].includes(a.download?.state)) fail(409, 'Wait for the download to finish');
       }
 
       let requestedModel = 'localModel' in b ? b.localModel : a.localModel;
