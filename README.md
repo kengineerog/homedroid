@@ -631,7 +631,7 @@ to set your public `APP_URL`, SMTP, or platform OAuth credentials when exposing 
 
 ## Music with Navidrome
 
-Install **Navidrome** from Modules to stream music from the shared Media library. It indexes audio files in the same library used by Jellyfin and qBittorrent, then serves them on port **4533**. After its first start, create the administrator account in the web page. Navidrome works with Subsonic-compatible mobile and desktop players as well as its own web player.
+Install **Navidrome** from Modules to stream music from the shared Media library. It indexes audio files in the same library used by Jellyfin and qBittorrent. Homedroid keeps Navidrome bound to the phone's loopback interface during setup and exposes its first-admin wizard through the module's **Set up login** action. After setup, open it from the phone's Modules screen or publish it through a Homedroid Domain or Tailscale app route. The first account is the administrator. Navidrome works with Subsonic-compatible mobile and desktop players as well as its own web player.
 
 ## JDownloader 2
 
