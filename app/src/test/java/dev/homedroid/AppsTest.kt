@@ -79,6 +79,9 @@ class AppsTest {
         assertEquals("oci", byId.getValue("seerr").update.kind)
         val immich = byId.getValue("immich")
         assertEquals("oci", immich.update.kind)
+        val immichServer = immich.services.single { it.name == "server" }
+        assertNull("v3.2.4 does not support IMMICH_MACHINE_LEARNING_ENABLED; no ML service is installed", immichServer.env["IMMICH_MACHINE_LEARNING_ENABLED"])
+        assertEquals("2283", immichServer.env["IMMICH_PORT"])
         val valkey = immich.services.single { it.name == "valkey" }
         assertEquals(listOf("/bin/sh", "-ec"), valkey.run!!.take(2))
         val valkeyScript = valkey.run[2]
