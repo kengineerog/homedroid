@@ -14,7 +14,7 @@ class LlamaBackendsCoreTest {
 
     private fun runtime(): File = tmp.newFolder("runtime").also {
         for (n in listOf(
-            "llama-server", "llama-bench", "libggml-base.so", "libllama.so", "libc++_shared.so",
+            "llama-server", "llama-bench", "libggml-base.so", "libggml.so", "libllama.so", "libc++_shared.so",
             "libggml-vulkan.so", "libggml-opencl.so", "libggml-cpu-a.so", "libggml-cpu-b.so",
         )) File(it, n).writeText(n)
     }
@@ -31,11 +31,12 @@ class LlamaBackendsCoreTest {
         assertEquals(
             listOf(
                 "libc++_shared.so", "libggml-base.so", "libggml-cpu-a.so", "libggml-cpu-b.so",
-                "libllama.so", "llama-bench", "llama-server",
+                "libggml.so", "libllama.so", "llama-bench", "llama-server",
             ),
             cpu.list()!!.sorted(),
         )
-        assertTrue(Files.isSymbolicLink(File(cpu, "libggml-cpu-a.so").toPath()))
+        assertTrue(File(cpu, "libggml-cpu-a.so").isFile)
+        assertEquals("libggml-cpu-a.so", File(cpu, "libggml-cpu-a.so").readText())
         assertFalse(File(cpu, "libggml-vulkan.so").exists())
         assertFalse(File(cpu, "libggml-opencl.so").exists())
     }
@@ -64,17 +65,25 @@ class LlamaBackendsCoreTest {
         val cpu = File(rt, LlamaBackendsCore.CPU_DIR)
         cpu.mkdirs()
         File(cpu, "libggml-cpu-a.so").writeText("from an older runtime, longer")
-        Files.createSymbolicLink(File(cpu, "libggml-cpu-b.so").toPath(), File(tmp.root, "elsewhere").toPath())
+        val wrongLink = File(cpu, "libggml-cpu-b.so")
+        val linkSupported = runCatching {
+            Files.createSymbolicLink(wrongLink.toPath(), File(tmp.root, "elsewhere").toPath())
+            true
+        }.getOrDefault(false)
+        if (!linkSupported) wrongLink.writeText("stale copy that is not the current runtime file")
 
         LlamaBackendsCore.syncCpuDir(rt, cpu)
 
         assertEquals("libggml-cpu-a.so", File(cpu, "libggml-cpu-a.so").readText())
-        assertEquals(
-            File(rt, "libggml-cpu-b.so").toPath(),
-            Files.readSymbolicLink(File(cpu, "libggml-cpu-b.so").toPath()),
-        )
+        assertTrue(wrongLink.isFile)
+        if (linkSupported) {
+            assertTrue(Files.isSymbolicLink(wrongLink.toPath()))
+            assertEquals(File(rt, "libggml-cpu-b.so").toPath(), Files.readSymbolicLink(wrongLink.toPath()))
+        } else {
+            assertEquals("libggml-cpu-b.so", wrongLink.readText())
+        }
         LlamaBackendsCore.syncCpuDir(rt, cpu)
-        assertEquals(7, cpu.list()!!.size)
+        assertEquals(8, cpu.list()!!.size)
     }
 
     @Test fun backendFilesStaySeparate() {
