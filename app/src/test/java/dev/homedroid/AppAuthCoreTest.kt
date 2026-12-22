@@ -97,6 +97,16 @@ class AppAuthCoreTest {
         assertNull(AppAuthCore.navidromeStatus(dbExists = true) { true })
     }
 
+    @Test fun navidromeSetupRequestMatchesTheV1ApiContract() {
+        assertEquals("/api/v1/auth/setup", AppAuthCore.NAVIDROME_SETUP_PATH)
+        val payload = AppAuthCore.navidromeSetupPayload("  admin  ", "example-password", "2.0.2")
+        assertEquals("admin", payload.getString("username"))
+        assertEquals("example-password", payload.getString("password"))
+        assertEquals("Homedroid", payload.getString("client"))
+        assertEquals("2.0.2", payload.getString("clientVersion"))
+        assertEquals("Homedroid first-admin setup", payload.getString("name"))
+    }
+
     @Test fun validatesCredentialsAndFormatsPayloads() {
         assertNull(AppAuthCore.validateCredentials("  admin  ", "correct-horse", "correct-horse"))
         assertNull(AppAuthCore.validateCredentials("root", "12345678", null))
