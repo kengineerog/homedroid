@@ -23,13 +23,11 @@ object LlamaBackendsCore {
         return names.filter { pattern.matches(it) }.sorted()
     }
 
-    fun cpuRuntimeFiles(names: List<String>): List<String> =
-        commonRuntimeFiles(names) + cpuBackendFiles(names)
+    fun cpuRuntimeFiles(names: List<String>): List<String> = commonRuntimeFiles(names)
 
     fun gpuRuntimeFiles(names: List<String>, backend: String): List<String> {
         val selected = backendPattern(backend)
-        return (commonRuntimeFiles(names) + cpuBackendFiles(names) +
-            names.filter { selected.matches(it) }).distinct().sorted()
+        return (commonRuntimeFiles(names) + names.filter { selected.matches(it) }).distinct().sorted()
     }
 
     fun backendForDevice(device: String): String? = when {
