@@ -27,7 +27,15 @@ object Services {
         val env = svc.env.mapValues { it.value.replace("{{secret}}", secret) }
         val binds = svc.binds.map { (host, guest) ->
             val path = when {
-                host == "@storage" -> storageDir ?: File(apps.dataDir(app), "storage").path
+                host == "@storage" -> storageDir ?: app.storagePath?.let { storagePath ->
+                    AppLibraryCore.defaultDirectory(
+                        hasServices = app.services.isNotEmpty(),
+                        sharedLibrary = app.storageShared != null,
+                        storagePath = storagePath,
+                        alpineRoot = alpine.root,
+                        appDataDir = apps.dataDir(app),
+                    ).path
+                } ?: File(apps.dataDir(app), "storage").path
                 host == "@helpers" -> alpine.helpersDir.path
                 host.startsWith("@data/") -> File(apps.dataDir(app), host.removePrefix("@data/")).path
                 else -> host
