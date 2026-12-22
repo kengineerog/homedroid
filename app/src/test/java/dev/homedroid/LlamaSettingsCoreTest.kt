@@ -108,8 +108,6 @@ class LlamaSettingsCoreTest {
             LlamaSettingsCore.modelAfterDirectoryChange("model.gguf", "model.gguf", false, false),
         )
     }
-}
-
 
     @Test fun modelDownloadRemainsActiveWhileItsChecksumIsBeingChecked() {
         assertTrue(LlamaSettingsCore.modelDownloadActive("running"))
@@ -118,3 +116,4 @@ class LlamaSettingsCoreTest {
         assertFalse(LlamaSettingsCore.modelDownloadActive("failed"))
         assertFalse(LlamaSettingsCore.modelDownloadActive(null))
     }
+}
