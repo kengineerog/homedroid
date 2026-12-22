@@ -29,7 +29,7 @@ class LlamaSettingsCoreTest {
 
     @Test fun legacyEditsDuringRollbackAreAdoptedOnTheNextRead() {
         assertEquals(16384, LlamaSettingsCore.storedContextSize(65536, 16384, 32768))
-        assertEquals(4096, LlamaSettingsCore.storedContextSize(0, 4096, 4096))
+        assertEquals(4096, LlamaSettingsCore.storedContextSize(0, 4096, 32768))
         assertEquals(8192, LlamaSettingsCore.storedContextSize(null, 8192, null))
     }
 
