@@ -71,8 +71,6 @@ class LlamaSettingsCoreTest {
         assertFalse(LlamaSettingsCore.validCacheType("q8_1"))
         assertFalse(LlamaSettingsCore.validCacheType("unknown"))
     }
-}
-
 
     @Test fun settingsParseOnlyExactInRangeIntegers() {
         assertEquals(0, LlamaSettingsCore.intValue(0))
@@ -110,3 +108,4 @@ class LlamaSettingsCoreTest {
             LlamaSettingsCore.modelAfterDirectoryChange("model.gguf", "model.gguf", false, false),
         )
     }
+}
