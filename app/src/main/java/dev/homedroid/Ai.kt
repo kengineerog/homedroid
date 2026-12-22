@@ -371,30 +371,49 @@ class Ai(context: Context) {
     }
 
     private fun saveSettings(body: JSONObject): Response {
-        val nextContextSize = if (body.has("contextSize")) body.getInt("contextSize") else cfg.contextSize
+        val nextContextSize = if (body.has("contextSize")) {
+            LlamaSettingsCore.intValue(body.opt("contextSize"))
+                ?: return Response.error(400, "Context must be an integer: 0 (model default) or at least 512 tokens")
+        } else cfg.contextSize
         if (!LlamaSettingsCore.validContextSize(nextContextSize)) {
             return Response.error(400, "Context must be 0 (model default) or at least 512 tokens")
         }
 
-        val nextCacheType = if (body.has("cacheType")) body.optString("cacheType") else cfg.cacheType
+        val nextCacheType = if (body.has("cacheType")) {
+            body.opt("cacheType") as? String
+                ?: return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
+        } else cfg.cacheType
         if (!LlamaSettingsCore.validCacheType(nextCacheType)) {
             return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
         }
 
-        val nextThreads = if (body.has("threads")) body.getInt("threads") else cfg.threads
+        val nextThreads = if (body.has("threads")) {
+            LlamaSettingsCore.intValue(body.opt("threads"))
+                ?: return Response.error(400, "Thread count must be an integer from 0 to 64")
+        } else cfg.threads
         if (nextThreads !in 0..64) return Response.error(400, "Invalid thread count")
 
-        val nextDevice = if (body.has("device")) body.optString("device") else llama.device
+        val nextDevice = if (body.has("device")) {
+            body.opt("device") as? String ?: return Response.error(400, "Pick Auto, CPU or GPU")
+        } else llama.device
         if (nextDevice !in setOf("auto", "cpu", "gpu")) return Response.error(400, "Pick Auto, CPU or GPU")
 
-        val nextFallback = if (body.has("fallback")) body.optString("fallback") else cfg.fallback
+        val nextFallback = if (body.has("fallback")) {
+            body.opt("fallback") as? String ?: return Response.error(400, "Invalid fallback model")
+        } else cfg.fallback
         if (nextFallback.isNotEmpty() &&
             (nextFallback.startsWith("local/") || cfg.providers.none { nextFallback.startsWith(it.id + "/") })
         ) {
             return Response.error(400, "Pick a cloud model as the fallback")
         }
 
-        val nextModelsDir = if (body.has("modelsDir")) body.optString("modelsDir").ifEmpty { null } else cfg.modelsDir
+        val nextModelsDir = if (body.has("modelsDir")) {
+            when (val value = body.opt("modelsDir")) {
+                JSONObject.NULL -> null
+                is String -> value.ifEmpty { null }
+                else -> return Response.error(400, "Pick one of the offered locations")
+            }
+        } else cfg.modelsDir
         if (body.has("modelsDir")) {
             val allowed = listOf<String?>(null) + Storage.volumes(ctx).filter { it.removable }
                 .mapNotNull { v -> v.appDir?.let { File(it, "models").path } }
@@ -406,16 +425,24 @@ class Ai(context: Context) {
 
         val nextModelsDirectory = nextModelsDir?.let(::File) ?: File(ctx.filesDir, "ai/models")
         val requestedModel = if (body.has("localModel")) {
-            body.optString("localModel").ifEmpty { null }
-        } else {
-            cfg.localModel
+            when (val value = body.opt("localModel")) {
+                JSONObject.NULL -> null
+                is String -> value.ifEmpty { null }
+                else -> return Response.error(400, "Choose a downloaded model or none")
+            }
+        } else cfg.localModel
+        if (requestedModel != null && !LlamaSettingsCore.validModelFileName(requestedModel)) {
+            return Response.error(400, "Model names must be GGUF file names")
         }
-        val nextLocalModel = if (body.has("modelsDir") && nextModelsDir != cfg.modelsDir && !body.has("localModel")) {
-            requestedModel?.takeIf { File(nextModelsDirectory, it).isFile }
-        } else {
-            requestedModel
-        }
-        if (nextLocalModel != null && !File(nextModelsDirectory, nextLocalModel).isFile) {
+        val modelsDirChanged = nextModelsDir != cfg.modelsDir
+        val requestedModelExists = requestedModel?.let { File(nextModelsDirectory, it).isFile } == true
+        val nextLocalModel = LlamaSettingsCore.modelAfterDirectoryChange(
+            currentModel = cfg.localModel,
+            requestedModel = requestedModel,
+            directoryChanged = modelsDirChanged,
+            requestedModelExists = requestedModelExists,
+        )
+        if (nextLocalModel != null && !requestedModelExists) {
             return Response.error(400, "Download that model first")
         }
 
