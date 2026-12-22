@@ -358,25 +358,59 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
       const tick = () => { if (res.destroyed) return; if (i === words.length) return res.end('data: [DONE]\n\n'); res.write('data: ' + JSON.stringify({choices: [{delta: {content: words[i++] + ' '}}]}) + '\n\n'); later(tick, 35); }; tick(); return;
     }
     if (action === 'settings') {
-      if (b.localModel && !a.files.some(x => x.file === b.localModel)) fail(400, 'Download that model first');
-      if ('contextSize' in b && (!Number.isInteger(b.contextSize) || !(b.contextSize === 0 || (b.contextSize >= 512 && b.contextSize <= 2147483647)))) {
-        fail(400, 'Context must be 0 (model default) or at least 512 tokens');
+      const integer = (key, current, valid, message) => {
+        if (!(key in b)) return current;
+        if (!Number.isSafeInteger(b[key]) || !valid(b[key])) fail(400, message);
+        return b[key];
+      };
+      const nextContextSize = integer('contextSize', a.contextSize,
+        n => n === 0 || (n >= 512 && n <= 2147483647),
+        'Context must be 0 (model default) or at least 512 tokens');
+      const nextThreads = integer('threads', a.threads, n => n >= 0 && n <= 64, 'Invalid thread count');
+      const nextCacheType = 'cacheType' in b ? b.cacheType : a.cacheType;
+      if (typeof nextCacheType !== 'string' || !['f16', 'q8_0', 'q4_0'].includes(nextCacheType)) {
+        fail(400, 'K/V cache type must be F16, Q8_0 or Q4_0');
       }
-      if ('cacheType' in b && !['f16', 'q8_0', 'q4_0'].includes(b.cacheType)) fail(400, 'K/V cache type must be F16, Q8_0 or Q4_0');
-      if ('threads' in b && (!Number.isInteger(b.threads) || b.threads < 0 || b.threads > 64)) fail(400, 'Invalid thread count');
-      if ('device' in b && !['auto', 'cpu', 'gpu'].includes(b.device)) fail(400, 'Pick Auto, CPU or GPU');
-      if ('fallback' in b && b.fallback !== '' &&
-          (b.fallback.startsWith('local/') || !a.providers.some(x => b.fallback.startsWith(x.id + '/')))) {
+      const nextDevice = 'device' in b ? b.device : a.device;
+      if (typeof nextDevice !== 'string' || !['auto', 'cpu', 'gpu'].includes(nextDevice)) fail(400, 'Pick Auto, CPU or GPU');
+      const nextFallback = 'fallback' in b ? b.fallback : a.fallback;
+      if (typeof nextFallback !== 'string') fail(400, 'Invalid fallback model');
+      if (nextFallback !== '' &&
+          (nextFallback.startsWith('local/') || !a.providers.some(x => nextFallback.startsWith(x.id + '/')))) {
         fail(400, 'Pick a cloud model as the fallback');
       }
+
+      const nextModelsDir = 'modelsDir' in b ? (b.modelsDir === '' ? null : b.modelsDir) : a.modelsDir;
+      if ('modelsDir' in b && nextModelsDir !== null && typeof nextModelsDir !== 'string') {
+        fail(400, 'Pick one of the offered locations');
+      }
       if ('modelsDir' in b) {
-        const allowed = ['', null, '/storage/7A1B-22F0/Android/data/dev.homedroid/files/models'];
-        if (!allowed.includes(b.modelsDir)) fail(400, 'Pick one of the offered locations');
-        if (b.modelsDir !== a.modelsDir && a.download?.state === 'running') fail(409, 'Wait for the download to finish');
+        const allowed = [null, '/storage/7A1B-22F0/Android/data/dev.homedroid/files/models'];
+        if (!allowed.includes(nextModelsDir)) fail(400, 'Pick one of the offered locations');
+        if (nextModelsDir !== a.modelsDir && a.download?.state === 'running') fail(409, 'Wait for the download to finish');
       }
-      for (const k of ['localModel', 'contextSize', 'cacheType', 'threads', 'device', 'modelsDir', 'fallback']) {
-        if (k in b) a[k] = b[k];
+
+      let requestedModel = 'localModel' in b ? b.localModel : a.localModel;
+      if (requestedModel === '') requestedModel = null;
+      if (requestedModel !== null && (typeof requestedModel !== 'string' ||
+          !/^[A-Za-z0-9._-]+\.gguf$/.test(requestedModel))) {
+        fail(400, 'Model names must be GGUF file names');
       }
+      const directoryChanged = nextModelsDir !== a.modelsDir;
+      const existsInTarget = requestedModel !== null && a.files.some(x =>
+        x.file === requestedModel && (x.modelsDir ?? a.modelsDir) === nextModelsDir);
+      if (directoryChanged && requestedModel === a.localModel && !existsInTarget) requestedModel = null;
+      if (requestedModel !== null && !existsInTarget) fail(400, 'Download that model first');
+
+      Object.assign(a, {
+        localModel: requestedModel,
+        contextSize: nextContextSize,
+        cacheType: nextCacheType,
+        threads: nextThreads,
+        device: nextDevice,
+        modelsDir: nextModelsDir,
+        fallback: nextFallback,
+      });
       a.loadingUntil = Date.now() + delayMs; return send(res, ok);
     }
     if (action === 'key') { a.key = 'hd-' + F.hex(40); return send(res, ok); }
