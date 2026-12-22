@@ -6587,7 +6587,7 @@ function renderAiCloud(s) {
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \\
   -d '{"model": "${esc(s.models[0]?.id || 'local/…')}", "messages": [{"role": "user", "content": "Hello"}]}'</pre>`);
 }
-$('#aiRunForm').onchange = () => { $('#aiRunForm').dataset.dirty = '1'; };
+$('#aiRunForm').oninput = $('#aiRunForm').onchange = () => { $('#aiRunForm').dataset.dirty = '1'; };
 $('#aiRunForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target.elements;
