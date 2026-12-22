@@ -269,7 +269,8 @@ class LlamaRuntime(context: Context) {
         val g = if (useGpu) gpu() else null
         if (g != null) {
             val backend = LlamaBackendsCore.backendForDevice(g)
-            return DeviceChoice(listOf("--device", g, "-ngl", "999"), cpuOnly = false, backend = backend)
+                ?: throw IllegalStateException("Unsupported llama.cpp GPU backend: $g")
+            return DeviceChoice(LlamaBackendsCore.gpuDeviceArgs(g), cpuOnly = false, backend = backend)
         }
         return DeviceChoice(listOf("--device", "none", "-ngl", "0"), cpuOnly = true)
     }
@@ -314,7 +315,7 @@ class LlamaRuntime(context: Context) {
                 log("  Skipping $name ($id): unknown backend")
                 continue
             }
-            val r = one("$name ($id)", listOf("-ngl", "999", "-dev", id), backend = backend)
+            val r = one("$name ($id)", LlamaBackendsCore.gpuDeviceArgs(id), backend = backend)
             if (r == null) {
                 // Old GPU drivers can crash llama.cpp (a Mali-G72 does): never run the model there.
                 result.put("failed", (result.optJSONArray("failed") ?: JSONArray()).put(JSONObject().put("device", id).put("name", name)))
