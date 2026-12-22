@@ -12,7 +12,7 @@ class LlamaSettingsCoreTest {
         assertTrue(LlamaSettingsCore.validContextSize(32768))
         assertTrue(LlamaSettingsCore.validContextSize(LlamaSettingsCore.MAX_CONTEXT_TOKENS))
         assertFalse(LlamaSettingsCore.validContextSize(511))
-        assertFalse(LlamaSettingsCore.validContextSize(LlamaSettingsCore.MAX_CONTEXT_TOKENS + 1))
+        assertFalse(LlamaSettingsCore.validContextSize(Int.MIN_VALUE))
     }
 
     @Test fun quantizedCacheEnablesFlashAttentionForBothCacheTensors() {
@@ -23,6 +23,13 @@ class LlamaSettingsCoreTest {
         assertEquals(
             listOf("-c", "65536", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "--flash-attn", "on"),
             LlamaSettingsCore.runtimeArgs(65536, "q4_0"),
+        )
+    }
+
+    @Test fun runtimeArgsPreserveTheFullSupportedIntegerContextRange() {
+        assertEquals(
+            listOf("-c", Int.MAX_VALUE.toString(), "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--flash-attn", "on"),
+            LlamaSettingsCore.runtimeArgs(Int.MAX_VALUE, "q8_0"),
         )
     }
 
