@@ -36,6 +36,10 @@ android {
     namespace = "dev.homedroid"
     compileSdk = 36
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         // Hardware checks can run beside the release install without replacing its data.
         applicationId = if (providers.gradleProperty("cameraTest").orNull == "true") "dev.homedroid.cameratest" else "dev.homedroid"
