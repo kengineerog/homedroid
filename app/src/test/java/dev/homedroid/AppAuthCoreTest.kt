@@ -84,6 +84,19 @@ class AppAuthCoreTest {
         )
     }
 
+    @Test fun navidromeFirstAdminStatusFailsClosedUntilAUserExists() {
+        val pendingNoDatabase = AppAuthCore.navidromeStatus(dbExists = false) { null }
+        assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), pendingNoDatabase)
+
+        val pendingWithoutUsers = AppAuthCore.navidromeStatus(dbExists = true) { false }
+        assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), pendingWithoutUsers)
+
+        val unreadableDatabase = AppAuthCore.navidromeStatus(dbExists = true) { null }
+        assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), unreadableDatabase)
+
+        assertNull(AppAuthCore.navidromeStatus(dbExists = true) { true })
+    }
+
     @Test fun validatesCredentialsAndFormatsPayloads() {
         assertNull(AppAuthCore.validateCredentials("  admin  ", "correct-horse", "correct-horse"))
         assertNull(AppAuthCore.validateCredentials("root", "12345678", null))
