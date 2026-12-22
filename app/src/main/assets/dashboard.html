@@ -1434,7 +1434,7 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
         <div id="aiLocalStatus"></div>
         <form id="aiRunForm" class="ai-row">
           <label class="field">Model to run<select name="localModel"></select></label>
-          <label class="field">Context tokens<input name="contextSize" type="number" min="0" max="1048576" step="512" value="4096" inputmode="numeric"></label>
+          <label class="field">Context tokens<input name="contextSize" type="number" min="0" max="2147483647" step="512" value="4096" inputmode="numeric"></label>
           <label class="field">K/V cache<select name="cacheType"><option value="q8_0">Q8_0 · balanced</option><option value="q4_0">Q4_0 · smaller</option><option value="f16">F16 · compatibility</option></select></label>
           <label class="field">Run on<select name="device"><option value="auto">Auto (fastest)</option><option value="cpu">CPU</option><option value="gpu">GPU</option></select></label>
           <label class="field">CPU threads<select name="threads"></select></label>
