@@ -370,7 +370,7 @@ class Ai(context: Context) {
         }
     }
 
-    private fun saveSettings(body: JSONObject): Response {
+    @Synchronized private fun saveSettings(body: JSONObject): Response {
         val nextContextSize = if (body.has("contextSize")) {
             LlamaSettingsCore.intValue(body.opt("contextSize"))
                 ?: return Response.error(400, "Context must be an integer: 0 (model default) or at least 512 tokens")
@@ -442,7 +442,7 @@ class Ai(context: Context) {
             directoryChanged = modelsDirChanged,
             requestedModelExists = requestedModelExists,
         )
-        if (nextLocalModel != null && !requestedModelExists) {
+        if (body.has("localModel") && nextLocalModel != null && !requestedModelExists) {
             return Response.error(400, "Download that model first")
         }
 
