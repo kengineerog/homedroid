@@ -422,7 +422,7 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
     }
     if (s[0] === 'providers' && s[2] === 'refresh') return send(res, need(a.providers.find(x => x.id === s[1])));
     if (action === 'download') {
-      if (a.download?.state === 'running') fail(409, 'Another model is downloading');
+      if (['running', 'checking'].includes(a.download?.state)) fail(409, 'Another model is downloading');
       const entry = F.AI_CATALOG.find(x => x.id === b.id);
       const file = entry?.file || String(b.url || '').split('/').pop().split('?')[0];
       if (!entry && (!String(b.url).startsWith('https://') || !/^[\w.-]+\.gguf$/.test(file))) fail(400, 'Paste an https:// link to a .gguf file');
