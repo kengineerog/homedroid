@@ -601,7 +601,9 @@ class Ai(context: Context) {
      */
     private fun benchmark(): Response {
         val file = cfg.localModel?.let { File(modelsDir, it) }?.takeIf { it.isFile } ?: return Response.error(409, "Pick a model to run first")
-        if (!llama.installed) return Response.error(409, "Install llama.cpp first")
+        if (!llama.supported) return Response.error(409, "On-phone AI isn't supported by this CPU or Android version")
+        if (llama.outdated) return Response.error(409, "Update the llama.cpp runtime before benchmarking")
+        if (!llama.installed) return Response.error(409, "Install or repair llama.cpp first")
         return job("Benchmarking ${file.name}") {
             benchmarking = true
             try {
@@ -631,7 +633,7 @@ class Ai(context: Context) {
             val file = c.localModel ?: return null
             val model = File(dir(ctx), file)
             val llama = LlamaRuntime(ctx)
-            if (!c.enabled || benchmarking || !model.isFile || !llama.installed) return null
+            if (!c.enabled || benchmarking || !model.isFile || !llama.supported || !llama.installed || llama.outdated) return null
             val args = listOf(
                 "-m", model.absolutePath, "--alias", alias(file),
                 "--host", "127.0.0.1", "--port", AiCore.LOCAL_PORT.toString(),
