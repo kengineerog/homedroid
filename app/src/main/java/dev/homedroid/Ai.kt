@@ -57,6 +57,10 @@ class AiConfig(ctx: Context) {
         get() = prefs.getInt("context", 4096)
         set(v) = prefs.edit().putInt("context", v).apply()
 
+    var cacheType: String
+        get() = prefs.getString("cache_type", "q8_0")!!
+        set(v) = prefs.edit().putString("cache_type", v).apply()
+
     /** CPU threads for the local model; 0 picks half the cores (the fast ones, usually). */
     var threads: Int
         get() = prefs.getInt("threads", 0)
@@ -281,6 +285,7 @@ class Ai(context: Context) {
             })
             .put("localError", healthError ?: JSONObject.NULL)
             .put("contextSize", cfg.contextSize)
+            .put("cacheType", cfg.cacheType)
             .put("threads", cfg.threads)
             .put("effectiveThreads", cfg.effectiveThreads)
             .put("fallback", cfg.fallback)
@@ -342,6 +347,13 @@ class Ai(context: Context) {
     }
 
     private fun saveSettings(body: JSONObject): Response {
+        if (body.has("contextSize")) {
+            val c = body.getInt("contextSize")
+            if (!LlamaSettingsCore.validContextSize(c)) return Response.error(400, "Context must be 0 (model default) or 512–1,048,576 tokens")
+        }
+        if (body.has("cacheType") && !LlamaSettingsCore.validCacheType(body.optString("cacheType"))) {
+            return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
+        }
         var restart = false
         if (body.has("localModel")) {
             val f = body.optString("localModel").ifEmpty { null }
@@ -350,8 +362,11 @@ class Ai(context: Context) {
         }
         if (body.has("contextSize")) {
             val c = body.getInt("contextSize")
-            if (c !in 512..32768) return Response.error(400, "Context must be 512–32768 tokens")
             if (c != cfg.contextSize) { cfg.contextSize = c; restart = true }
+        }
+        if (body.has("cacheType")) {
+            val t = body.optString("cacheType")
+            if (t != cfg.cacheType) { cfg.cacheType = t; restart = true }
         }
         if (body.has("threads")) {
             val t = body.getInt("threads")
@@ -561,7 +576,8 @@ class Ai(context: Context) {
             val args = listOf(
                 "-m", model.absolutePath, "--alias", alias(file),
                 "--host", "127.0.0.1", "--port", AiCore.LOCAL_PORT.toString(),
-                "-c", c.contextSize.toString(), "-t", c.effectiveThreads.toString(),
+            ) + LlamaSettingsCore.runtimeArgs(c.contextSize, c.cacheType) + listOf(
+                "-t", c.effectiveThreads.toString(),
                 // llama.cpp's threads busy-wait for work by default (poll 50): on a phone that kept
                 // ~7 cores spinning while idle and drained the battery (0.9.0). Sleep instead, and
                 // let go of the model after 10 idle minutes (it reloads in seconds when asked).
