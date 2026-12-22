@@ -15,6 +15,24 @@ class LlamaSettingsCoreTest {
         assertFalse(LlamaSettingsCore.validContextSize(Int.MIN_VALUE))
     }
 
+    @Test fun extendedContextMirrorsAValueOlderApksCanRead() {
+        assertEquals(4096, LlamaSettingsCore.legacyContextSize(0))
+        assertEquals(32768, LlamaSettingsCore.legacyContextSize(32768))
+        assertEquals(32768, LlamaSettingsCore.legacyContextSize(65536))
+        assertEquals(32768, LlamaSettingsCore.legacyContextSize(Int.MAX_VALUE))
+    }
+
+    @Test fun extendedContextSurvivesAnUnchangedLegacyMirror() {
+        assertEquals(65536, LlamaSettingsCore.storedContextSize(65536, 32768, 32768))
+        assertEquals(0, LlamaSettingsCore.storedContextSize(0, 4096, 4096))
+    }
+
+    @Test fun legacyEditsDuringRollbackAreAdoptedOnTheNextRead() {
+        assertEquals(16384, LlamaSettingsCore.storedContextSize(65536, 16384, 32768))
+        assertEquals(4096, LlamaSettingsCore.storedContextSize(0, 4096, 4096))
+        assertEquals(8192, LlamaSettingsCore.storedContextSize(null, 8192, null))
+    }
+
     @Test fun quantizedCacheEnablesFlashAttentionForBothCacheTensors() {
         assertEquals(
             listOf("-c", "131072", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--flash-attn", "on"),
