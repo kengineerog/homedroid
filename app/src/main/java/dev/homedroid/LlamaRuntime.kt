@@ -40,9 +40,27 @@ class LlamaRuntime(context: Context) {
     /** Why models can't run here ([UNSUPPORTED_CPU] or [UNSUPPORTED_ANDROID]), or null when they can. */
     val unsupported: String? get() = unsupportedReason(bundle != null, android.os.Build.VERSION.SDK_INT)
     val supported get() = unsupported == null
-    val installed get() = File(dir, "llama-server").isFile && stamp.isFile
-    /** Installed, but from another app version: it should be replaced. */
-    val outdated get() = installed && bundle != null && stamp.readText().trim() != bundle.optString("sha256")
+    private val expectedHash get() = bundle?.optString("sha256")?.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }
+
+    val installed: Boolean
+        get() {
+            val want = expectedHash ?: return false
+            if (!File(dir, "llama-server").isFile || !stamp.isFile) return false
+            val saved = runCatching { stamp.readText().trim() }.getOrNull() ?: return false
+            if (saved != want) return false
+            val sizes = dir.listFiles()?.associate { file ->
+                file.name to if (file.isFile) file.length() else 0L
+            } ?: return false
+            return LlamaBackendsCore.runtimeFileProblem(sizes) == null
+        }
+
+    /** A runtime from another version can be replaced explicitly. */
+    val outdated: Boolean
+        get() {
+            val want = expectedHash ?: return false
+            val saved = runCatching { stamp.readText().trim() }.getOrNull() ?: return false
+            return saved != want && File(dir, "llama-server").isFile
+        }
 
     // --- install ------------------------------------------------------------------------------
 
@@ -53,14 +71,22 @@ class LlamaRuntime(context: Context) {
         val b = bundle ?: return "This build has no on-phone AI runtime for this phone's CPU"
         val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
         val url = "https://github.com/$REPO/releases/download/v$version/${b.getString("file")}"
+        val expectedBytes = b.optLong("bytes", -1L)
+        if (expectedBytes !in 1..(400L shl 20)) return "This build has an invalid runtime size in its manifest"
         val tmp = File(ctx.cacheDir, "llama-runtime.tar.gz")
         try {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 60_000 }
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 60_000
+            }
             try {
                 if (conn.responseCode != 200) return "Couldn't download the runtime (HTTP ${conn.responseCode}) from $url"
-                val total = conn.contentLengthLong
-                conn.inputStream.use { input -> tmp.outputStream().use { out -> copy(input, out, total) } }
+                if (conn.contentLengthLong > 0 && conn.contentLengthLong != expectedBytes) {
+                    return "The runtime download size doesn't match this build's manifest"
+                }
+                conn.inputStream.use { input -> tmp.outputStream().use { out -> copy(input, out, expectedBytes) } }
             } finally { conn.disconnect() }
+            if (tmp.length() != expectedBytes) return "The runtime download was incomplete"
             return install(tmp)
         } catch (e: IOException) {
             return "Couldn't download the runtime: ${e.message}"
@@ -97,19 +123,50 @@ class LlamaRuntime(context: Context) {
             md.digest().joinToString("") { "%02x".format(it) }
         }
         if (got != want) return "That runtime doesn't belong to this version of Homedroid (checksum mismatch)"
-        val next = File(dir.parentFile, "runtime.new")
-        next.deleteRecursively()
-        GZIPInputStream(tgz.inputStream().buffered(), 1 shl 16).use { Tar(next).extract(it) }
-        val bundleProblem = LlamaBackendsCore.runtimeBundleProblem(next.list().orEmpty().toList())
+        val parent = dir.parentFile ?: return "The runtime directory has no parent"
+        if (!parent.exists() && !parent.mkdirs()) return "Couldn't create the runtime directory"
+        val next = File(parent, "runtime.new")
+        if (next.exists() && !next.deleteRecursively()) return "Couldn't clear the temporary runtime directory"
+        try {
+            GZIPInputStream(tgz.inputStream().buffered(), 1 shl 16).use { Tar(next).extract(it) }
+        } catch (e: Exception) {
+            next.deleteRecursively()
+            return "Couldn't unpack the llama.cpp runtime: \${e.message ?: e.javaClass.simpleName}"
+        }
+        val sizes = next.listFiles()?.associate { file ->
+            file.name to if (file.isFile) file.length() else 0L
+        } ?: emptyMap()
+        val bundleProblem = LlamaBackendsCore.runtimeFileProblem(sizes)
         if (bundleProblem != null) {
             next.deleteRecursively()
             return bundleProblem
         }
-        File(next, ".sha256").writeText(want)
-        val old = File(dir.parentFile, "runtime.old")
-        old.deleteRecursively()
-        if (dir.exists() && !dir.renameTo(old)) return "Couldn't replace the old runtime"
-        if (!next.renameTo(dir)) return "Couldn't install the runtime"
+        try {
+            File(next, ".sha256").writeText(want)
+        } catch (e: IOException) {
+            next.deleteRecursively()
+            return "Couldn't write the runtime checksum: \${e.message}"
+        }
+
+        val old = File(parent, "runtime.old")
+        if (old.exists() && !old.deleteRecursively()) {
+            next.deleteRecursively()
+            return "Couldn't clear the previous runtime backup"
+        }
+        val hadOld = dir.exists()
+        if (hadOld && !dir.renameTo(old)) {
+            next.deleteRecursively()
+            return "Couldn't move the old runtime out of the way"
+        }
+        if (!next.renameTo(dir)) {
+            val restored = !hadOld || old.renameTo(dir)
+            next.deleteRecursively()
+            return if (restored) {
+                "Couldn't install the runtime; the previous runtime was restored"
+            } else {
+                "Couldn't install the runtime or restore the previous copy; it remains at \${old.path}"
+            }
+        }
         old.deleteRecursively()
         devices = null
         benchmark = null
