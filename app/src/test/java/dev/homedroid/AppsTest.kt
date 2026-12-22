@@ -316,7 +316,7 @@ class AppsTest {
 
         val navidrome = byId.getValue("navidrome")
         assertEquals(4533, navidrome.port)
-        assertTrue(navidrome.openable)
+        assertFalse(navidrome.openable)
         assertEquals(listOf("arm64", "amd64"), navidrome.arches)
         assertEquals("oci", navidrome.update.kind)
         assertEquals("navidrome/navidrome:0.65.0", navidrome.images.getValue("server"))
