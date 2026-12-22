@@ -100,7 +100,11 @@ class LlamaRuntime(context: Context) {
         val next = File(dir.parentFile, "runtime.new")
         next.deleteRecursively()
         GZIPInputStream(tgz.inputStream().buffered(), 1 shl 16).use { Tar(next).extract(it) }
-        if (!File(next, "llama-server").isFile) { next.deleteRecursively(); return "The runtime archive has no llama-server" }
+        val bundleProblem = LlamaBackendsCore.runtimeBundleProblem(next.list().orEmpty().toList())
+        if (bundleProblem != null) {
+            next.deleteRecursively()
+            return bundleProblem
+        }
         File(next, ".sha256").writeText(want)
         val old = File(dir.parentFile, "runtime.old")
         old.deleteRecursively()
@@ -123,13 +127,19 @@ class LlamaRuntime(context: Context) {
 
     /** A CPU-only runtime folder that cannot load either GPU backend. */
     fun cpuDir(): File {
-        if (LlamaBackendsCore.cpuBackendFiles(dir.list().orEmpty().toList()).isEmpty()) return dir
+        val names = dir.list().orEmpty().toList()
+        if (LlamaBackendsCore.cpuBackendFiles(names).isEmpty()) {
+            throw IOException("The installed llama.cpp runtime has no CPU backend")
+        }
         return File(dir, LlamaBackendsCore.CPU_DIR).also { LlamaBackendsCore.syncCpuDir(dir, it) }
     }
 
     /** One GPU backend per folder, so a failing Vulkan driver cannot prevent OpenCL discovery. */
     private fun backendDir(backend: String): File {
-        if (LlamaBackendsCore.gpuBackendFiles(dir.list().orEmpty().toList(), backend).isEmpty()) return dir
+        val names = dir.list().orEmpty().toList()
+        if (LlamaBackendsCore.gpuBackendFiles(names, backend).isEmpty()) {
+            throw IOException("The installed llama.cpp runtime has no $backend backend")
+        }
         val folder = when (backend) {
             "vulkan" -> LlamaBackendsCore.VULKAN_DIR
             "opencl" -> LlamaBackendsCore.OPENCL_DIR
@@ -197,8 +207,8 @@ class LlamaRuntime(context: Context) {
         for (backend in listOf("vulkan", "opencl")) {
             if (LlamaBackendsCore.gpuBackendFiles(dir.list().orEmpty().toList(), backend).isEmpty()) continue
             try {
-                val (_, out) = run("llama-server", listOf("--list-devices"), 60, backend = backend)
-                found += parseDevices(out)
+                val (exitCode, out) = run("llama-server", listOf("--list-devices"), 60, backend = backend)
+                if (exitCode == 0) found += parseDevices(out)
             } catch (_: Exception) {
                 // A backend can fail independently; continue probing the other one.
             }
