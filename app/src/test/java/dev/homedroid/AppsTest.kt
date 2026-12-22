@@ -8,7 +8,7 @@ class AppsTest {
     @Test fun parsesRealCatalogWithValidUpdateSpecs() {
         val file = listOf(File("src/main/assets/apps.json"), File("app/src/main/assets/apps.json")).first(File::isFile)
         val catalog = Apps.parse(file.readText())
-        assertEquals(25, catalog.size)
+        assertEquals(27, catalog.size)
 
         val byId = catalog.associateBy { it.id }
         assertEquals("apk", byId.getValue("jellyfin").update.kind)
@@ -292,6 +292,40 @@ class AppsTest {
         assertTrue(bbServer.run!!.joinToString(" ").contains("manage.py migrate --noinput"))
         assertTrue("gunicorn's heartbeat file cannot live in Android's /dev/shm",
             bbServer.run!!.joinToString(" ").contains("--worker-tmp-dir /tmp"))
+        val jdownloader = byId.getValue("jdownloader")
+        assertEquals(3129, jdownloader.port)
+        assertFalse(jdownloader.openable)
+        assertEquals(listOf("arm64", "amd64"), jdownloader.arches)
+        assertEquals("oci", jdownloader.update.kind)
+        assertEquals("antlafarge/jdownloader:alpine-openjdk21", jdownloader.images.getValue("server"))
+        assertEquals("/downloads", jdownloader.storagePath)
+        val jd = jdownloader.services.single()
+        assertEquals(null, jd.run)
+        assertEquals("Homedroid-JDownloader", jd.env["JD_DEVICENAME"])
+        assertEquals("-Xms128m -Xmx512m", jd.env["JAVA_OPTIONS"])
+        assertEquals(
+            listOf("@data/config" to "/jdownloader/cfg", "@data/logs" to "/jdownloader/logs",
+                "@storage" to "/jdownloader/downloads"),
+            jd.binds,
+        )
+        assertTrue(jdownloader.description.contains("my.jdownloader.org"))
+        assertTrue(jdownloader.description.contains("org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json"))
+
+        val navidrome = byId.getValue("navidrome")
+        assertEquals(4533, navidrome.port)
+        assertTrue(navidrome.openable)
+        assertEquals(listOf("arm64", "amd64"), navidrome.arches)
+        assertEquals("oci", navidrome.update.kind)
+        assertEquals("navidrome/navidrome:0.65.0", navidrome.images.getValue("server"))
+        assertEquals("Media", navidrome.storageShared)
+        assertEquals("/media", navidrome.storagePath)
+        val nav = navidrome.services.single()
+        assertEquals(null, nav.run)
+        assertEquals("4533", nav.env["ND_PORT"])
+        assertEquals("/data", nav.env["ND_DATAFOLDER"])
+        assertEquals("/music", nav.env["ND_MUSICFOLDER"])
+        assertEquals(listOf("@data/data" to "/data", "@storage" to "/music"), nav.binds)
+
         val bbWorker = brightbean.services.single { it.name == "worker" }
         assertEquals("{{secret}}", bbWorker.env["POSTGRES_PASSWORD"])
         assertTrue(bbWorker.run!!.joinToString(" ").contains("run_studio_worker"))
