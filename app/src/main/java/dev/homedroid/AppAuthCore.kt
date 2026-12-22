@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream
 
 /**
  * Pure validation, status evaluation, socket HTTP framing, and payload formatting for
- * authenticated first-run setup of apps with an [AuthSetupSpec] (currently Audiobookshelf).
+ * authenticated first-run setup of apps with an [AuthSetupSpec] (Audiobookshelf and Navidrome).
  * No Android framework dependencies.
  */
 object AppAuthCore {
