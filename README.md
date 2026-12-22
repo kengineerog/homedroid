@@ -635,7 +635,7 @@ Install **Navidrome** from Modules to stream music from the shared Media library
 
 ## JDownloader 2
 
-Install **JDownloader 2** from Modules. It runs headless; manage it through [My.JDownloader](https://my.jdownloader.org), not a local browser page. Create a My.JDownloader account, start the module once, then open `appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json` in Files and fill in its email and password fields. Restart the module. Downloads are kept in the module's Downloads storage folder. The account credentials stay in Homedroid's private app data; do not share that file.
+Install **JDownloader 2** from Modules. It runs headless; manage it through [My.JDownloader](https://my.jdownloader.org), not a local browser page. Create a My.JDownloader account and start the module once. In Homedroid's administrator Terminal, edit `/mnt/homedroid/appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json` with `vi`; fill in its email and password fields, save, then restart the module. The administrator Terminal exposes private app data at `/mnt/homedroid/appdata`; modules and deployments do not receive this mount. Keep the image's `JD_PASSWORD` environment value empty so it does not replace the password from the settings file. Downloads are kept in the module's Downloads storage folder. The account credentials remain in Homedroid's private app data; do not share that file.
 
 ## Jellyfin, Immich and home automation
 
