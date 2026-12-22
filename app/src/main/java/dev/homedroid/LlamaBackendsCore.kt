@@ -25,6 +25,23 @@ object LlamaBackendsCore {
 
     fun cpuRuntimeFiles(names: List<String>): List<String> = commonRuntimeFiles(names)
 
+    /** Required files for an installable bundle. */
+    fun runtimeBundleProblem(names: List<String>): String? {
+        val present = names.toSet()
+        val missing = buildList {
+            if ("llama-server" !in present) add("llama-server")
+            if ("llama-bench" !in present) add("llama-bench")
+            if ("libc++_shared.so" !in present) add("libc++_shared.so")
+            if (cpuBackendFiles(names).isEmpty()) add("CPU backend")
+            if (gpuBackendFiles(names, "vulkan").isEmpty()) add("Vulkan backend")
+            if (gpuBackendFiles(names, "opencl").isEmpty()) add("OpenCL backend")
+        }
+        return missing.takeIf { it.isNotEmpty() }?.joinToString(
+            prefix = "Runtime archive is incomplete; missing ",
+            separator = ", ",
+        )
+    }
+
     fun gpuRuntimeFiles(names: List<String>, backend: String): List<String> {
         val selected = backendPattern(backend)
         return (commonRuntimeFiles(names) + names.filter { selected.matches(it) }).distinct().sorted()
