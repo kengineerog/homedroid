@@ -146,8 +146,6 @@ class LlamaBackendsCoreTest {
         assertFalse(LlamaBackendsCore.gpuUnsupported(1, "out of memory"))
         assertFalse(LlamaBackendsCore.gpuUnsupported(0, ""))
     }
-}
-
 
     @Test fun installableRuntimeRequiresBothGpuBackendsAndCpuPrograms() {
         val valid = listOf(
@@ -168,3 +166,4 @@ class LlamaBackendsCoreTest {
         assertEquals(null, LlamaBackendsCore.runtimeFileProblem(sizes))
         assertTrue(LlamaBackendsCore.runtimeFileProblem(sizes + ("libllama.so" to 0L))!!.contains("libllama.so"))
     }
+}
