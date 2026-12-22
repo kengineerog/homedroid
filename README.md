@@ -300,7 +300,7 @@ each module card, and the phone app on each app.
 | Navidrome | 40–100 MB | low | Mostly idle while streaming directly; library scans and transcoding use more. |
 | Audiobookshelf | 115–125 MB | low | Direct playback uses little CPU. Scans and audio conversion can use more. |
 | qBittorrent | 40–150 MB | medium | Grows with the number of active torrents. Checking a finished download is busy for a moment. |
-| JDownloader 2 | 250–500 MB | medium | Java memory use grows with active downloads and plugins. |
+| JDownloader 2 | 250–600 MB | medium | Java memory use grows with active downloads and plugins. |
 | aria2 | 10–30 MB | low | Grows with the number of active torrents; no web page of its own to keep in memory. |
 | Prowlarr | 150–200 MB | low | Busy for a few seconds during each search. |
 | Cloudflare solver | 20–40 MB idle, 100–250 MB while checking | medium | Opens a page in this phone's WebView only while Prowlarr needs a Cloudflare check passed. |
