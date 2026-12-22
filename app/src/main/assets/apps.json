@@ -51,7 +51,8 @@
   {
     "id": "navidrome",
     "name": "Navidrome",
-    "description": "A lightweight music server for your collection. Streams to browsers and Subsonic-compatible music apps. Shares the Media library with Jellyfin and qBittorrent.",
+    "description": "A lightweight music server for your collection. Streams to browsers and Subsonic-compatible music apps. Shares the Media library with Jellyfin and qBittorrent. The first user created becomes the administrator, so complete setup yourself before sharing the server with anyone else.",
+    "setupNotice": true,
     "port": 4533,
     "size": "≈ 90 MB",
     "arches": [
@@ -338,7 +339,7 @@
   {
     "id": "jdownloader",
     "name": "JDownloader 2",
-    "description": "Headless download manager. Manage it at my.jdownloader.org. After the first start, fill the email and password fields in appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json in Files, then restart this module. Downloads are kept in its Downloads folder.",
+    "description": "Headless download manager. Manage it at my.jdownloader.org. After the first start, open Homedroid's admin Terminal and edit /mnt/homedroid/appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json with vi. Fill its email and password fields, save, then restart this module. Downloads are kept in its Downloads folder.",
     "port": 3129,
     "size": "≈ 120 MB",
     "arches": [
