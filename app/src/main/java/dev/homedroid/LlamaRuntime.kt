@@ -315,7 +315,7 @@ class LlamaRuntime(context: Context) {
                 log("  Skipping $name ($id): unknown backend")
                 continue
             }
-            val r = one("$name ($id)", LlamaBackendsCore.gpuDeviceArgs(id), backend = backend)
+            val r = one("$name ($id)", LlamaBackendsCore.gpuBenchmarkArgs(id), backend = backend)
             if (r == null) {
                 // Old GPU drivers can crash llama.cpp (a Mali-G72 does): never run the model there.
                 result.put("failed", (result.optJSONArray("failed") ?: JSONArray()).put(JSONObject().put("device", id).put("name", name)))
