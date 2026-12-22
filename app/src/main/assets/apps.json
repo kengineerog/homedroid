@@ -53,7 +53,12 @@
     "name": "Navidrome",
     "description": "A lightweight music server for your collection. Streams to browsers and Subsonic-compatible music apps. Shares the Media library with Jellyfin and qBittorrent. The first user created becomes the administrator, so complete setup yourself before sharing the server with anyone else.",
     "setupNotice": true,
+    "authSetup": {
+      "kind": "navidrome",
+      "dataDir": "data"
+    },
     "port": 4533,
+    "openable": false,
     "size": "≈ 90 MB",
     "arches": [
       "arm64",
@@ -73,6 +78,7 @@
         "image": "server",
         "env": {
           "ND_PORT": "4533",
+          "ND_ADDRESS": "127.0.0.1",
           "ND_DATAFOLDER": "/data",
           "ND_MUSICFOLDER": "/music",
           "ND_LOGLEVEL": "info",
