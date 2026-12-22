@@ -84,6 +84,12 @@ class AppAuthCoreTest {
         )
     }
 
+    @Test fun unknownFirstAdminSetupDriversAreNotTreatedAsConfigured() {
+        assertTrue(AppAuthCore.supportsSetupKind(AppAuthCore.KIND_AUDIOBOOKSHELF))
+        assertTrue(AppAuthCore.supportsSetupKind(AppAuthCore.KIND_NAVIDROME))
+        assertFalse(AppAuthCore.supportsSetupKind("unknown-service"))
+    }
+
     @Test fun navidromeFirstAdminStatusFailsClosedUntilAUserExists() {
         val pendingNoDatabase = AppAuthCore.navidromeStatus(dbExists = false) { null }
         assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), pendingNoDatabase)
