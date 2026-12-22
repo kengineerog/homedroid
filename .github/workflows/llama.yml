@@ -5,6 +5,8 @@ name: llama.cpp runtime
 on:
   push:
     paths: [native/build-llama.sh, .github/workflows/llama.yml]
+  pull_request:
+    paths: [native/build-llama.sh, .github/workflows/llama.yml]
   workflow_dispatch:
 
 jobs:
