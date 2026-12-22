@@ -1,0 +1,43 @@
+package dev.homedroid
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LlamaSettingsCoreTest {
+    @Test fun contextCanUseModelDefaultOrAConfiguredWindow() {
+        assertTrue(LlamaSettingsCore.validContextSize(0))
+        assertTrue(LlamaSettingsCore.validContextSize(512))
+        assertTrue(LlamaSettingsCore.validContextSize(32768))
+        assertTrue(LlamaSettingsCore.validContextSize(LlamaSettingsCore.MAX_CONTEXT_TOKENS))
+        assertFalse(LlamaSettingsCore.validContextSize(511))
+        assertFalse(LlamaSettingsCore.validContextSize(LlamaSettingsCore.MAX_CONTEXT_TOKENS + 1))
+    }
+
+    @Test fun quantizedCacheEnablesFlashAttentionForBothCacheTensors() {
+        assertEquals(
+            listOf("-c", "131072", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--flash-attn", "on"),
+            LlamaSettingsCore.runtimeArgs(131072, "q8_0"),
+        )
+        assertEquals(
+            listOf("-c", "65536", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "--flash-attn", "on"),
+            LlamaSettingsCore.runtimeArgs(65536, "q4_0"),
+        )
+    }
+
+    @Test fun floatingPointCacheDoesNotForceFlashAttention() {
+        assertEquals(
+            listOf("-c", "0", "--cache-type-k", "f16", "--cache-type-v", "f16"),
+            LlamaSettingsCore.runtimeArgs(0, "f16"),
+        )
+    }
+
+    @Test fun onlyTestedCacheTypesAreAccepted() {
+        assertTrue(LlamaSettingsCore.validCacheType("f16"))
+        assertTrue(LlamaSettingsCore.validCacheType("q8_0"))
+        assertTrue(LlamaSettingsCore.validCacheType("q4_0"))
+        assertFalse(LlamaSettingsCore.validCacheType("q8_1"))
+        assertFalse(LlamaSettingsCore.validCacheType("unknown"))
+    }
+}
