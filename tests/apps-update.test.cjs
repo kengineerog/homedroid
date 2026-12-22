@@ -145,3 +145,30 @@ test('"after" lists name other catalog apps and never form a cycle', () => {
   [...graph.keys()].forEach(visit);
   assert.deepEqual(catalog.find(a => a.id === 'homeassistant').after, ['mosquitto']);
 });
+
+test('JDownloader 2 and Navidrome are complete phone-friendly OCI modules', () => {
+  const jd = catalog.find(a => a.id === 'jdownloader');
+  assert.ok(jd, 'JDownloader 2 catalog entry missing');
+  assert.equal(jd.port, 3129);
+  assert.equal(jd.openable, false, 'JDownloader is managed through my.jdownloader.org, not a local web UI');
+  assert.equal(jd.update.kind, 'oci');
+  assert.match(jd.images.server, /^antlafarge\\/jdownloader@sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(jd.arches, ['arm64', 'amd64']);
+  assert.ok(jd.services.some(service =>
+    service.env.JD_DEVICENAME &&
+    service.binds.some(([source, target]) => source === '@storage' && target === '/jdownloader/downloads') &&
+    service.binds.some(([source, target]) => source === '@data/config' && target === '/jdownloader/cfg')
+  ), 'JDownloader must persist its configuration and downloads');
+
+  const music = catalog.find(a => a.id === 'navidrome');
+  assert.ok(music, 'Navidrome catalog entry missing');
+  assert.equal(music.port, 4533);
+  assert.equal(music.update.kind, 'oci');
+  assert.match(music.images.server, /^navidrome\\/navidrome:[0-9]+\\.[0-9]+\\.[0-9]+$/);
+  assert.deepEqual(music.arches, ['arm64', 'amd64']);
+  assert.ok(music.services.some(service =>
+    service.env.ND_MUSICFOLDER === '/music' &&
+    service.binds.some(([source, target]) => source === '@storage' && target === '/music') &&
+    service.binds.some(([source, target]) => source === '@data/data' && target === '/data')
+  ), 'Navidrome must persist its database and use the shared music library');
+});
