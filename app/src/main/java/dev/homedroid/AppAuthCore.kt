@@ -11,6 +11,10 @@ import java.io.ByteArrayOutputStream
 object AppAuthCore {
     const val KIND_AUDIOBOOKSHELF = "audiobookshelf"
     const val KIND_NAVIDROME = "navidrome"
+
+    fun supportsSetupKind(kind: String): Boolean =
+        kind == KIND_AUDIOBOOKSHELF || kind == KIND_NAVIDROME
+
     const val NAVIDROME_DB = "navidrome.db"
     const val NAVIDROME_SETUP_PATH = "/api/v1/auth/setup"
     const val STATE_FILE = ".homedroid-auth-state"
