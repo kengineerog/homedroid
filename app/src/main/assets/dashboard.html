@@ -1434,12 +1434,14 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
         <div id="aiLocalStatus"></div>
         <form id="aiRunForm" class="ai-row">
           <label class="field">Model to run<select name="localModel"></select></label>
-          <label class="field">Context<select name="contextSize"><option value="2048">2k tokens</option><option value="4096">4k tokens</option><option value="8192">8k tokens</option><option value="16384">16k tokens</option></select></label>
+          <label class="field">Context tokens<input name="contextSize" type="number" min="0" max="1048576" step="512" value="4096" inputmode="numeric"></label>
+          <label class="field">K/V cache<select name="cacheType"><option value="q8_0">Q8_0 · balanced</option><option value="q4_0">Q4_0 · smaller</option><option value="f16">F16 · compatibility</option></select></label>
           <label class="field">Run on<select name="device"><option value="auto">Auto (fastest)</option><option value="cpu">CPU</option><option value="gpu">GPU</option></select></label>
           <label class="field">CPU threads<select name="threads"></select></label>
           <label class="field">Models are kept<select name="modelsDir"></select></label>
           <div style="align-self:end"><button class="btn" type="submit">Save</button></div>
         </form>
+        <div class="hint">Set context to 0 to use the model's trained default. Larger contexts need more shared phone memory. Q8_0 halves K/V cache storage versus F16; Q4_0 uses less again with a greater precision trade-off. Quantized cache enables Flash Attention automatically.</div>
         <div id="aiDownload"></div>
         <div id="aiCatalog"></div>
         <form id="aiUrlForm" class="row" style="flex-wrap:wrap">
@@ -6542,7 +6544,7 @@ async function renderAi() {
   setHTML(f.modelsDir, s.modelsDirs.map(d => `<option value="${esc(d.path || '')}">${esc(d.label)}</option>`).join(''));
   f.modelsDir.closest('label').classList.toggle('hidden', s.modelsDirs.length < 2);
   if (!$('#aiRunForm').dataset.dirty) {
-    f.localModel.value = s.localModel || ''; f.contextSize.value = s.contextSize; f.threads.value = s.threads; f.device.value = s.device;
+    f.localModel.value = s.localModel || ''; f.contextSize.value = s.contextSize; f.cacheType.value = s.cacheType; f.threads.value = s.threads; f.device.value = s.device;
     f.modelsDir.value = s.modelsDirs.find(d => d.path === s.modelsDir)?.path || '';
   }
   const d = s.download;
@@ -6589,7 +6591,7 @@ $('#aiRunForm').onchange = () => { $('#aiRunForm').dataset.dirty = '1'; };
 $('#aiRunForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target.elements;
-  const ok = await run(api('ai/settings', {method: 'POST', body: {localModel: f.localModel.value, contextSize: +f.contextSize.value, threads: +f.threads.value, device: f.device.value,
+  const ok = await run(api('ai/settings', {method: 'POST', body: {localModel: f.localModel.value, contextSize: +f.contextSize.value, cacheType: f.cacheType.value, threads: +f.threads.value, device: f.device.value,
     ...(f.modelsDir.closest('label').classList.contains('hidden') ? {} : {modelsDir: f.modelsDir.value})}}), 'Saved; the model restarts');
   if (ok) delete e.target.dataset.dirty;
 };
