@@ -9,6 +9,9 @@ object LlamaSettingsCore {
 
     fun validCacheType(value: String): Boolean = value in cacheTypes
 
+    /** A configured size of zero delegates context selection to the model; it is not a known budget. */
+    fun contextBudgetTokens(contextSize: Int): Int? = contextSize.takeIf { it > 0 }
+
     fun runtimeArgs(contextSize: Int, cacheType: String): List<String> {
         require(validContextSize(contextSize))
         require(validCacheType(cacheType))
