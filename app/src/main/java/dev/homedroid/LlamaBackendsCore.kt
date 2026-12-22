@@ -37,10 +37,16 @@ object LlamaBackendsCore {
         else -> null
     }
 
-    /** Ask llama.cpp to select as many GPU layers as fit, keeping the rest on the CPU. */
+    /** Ask llama-server to select as many GPU layers as fit, keeping the rest on the CPU. */
     fun gpuDeviceArgs(device: String): List<String> {
         require(backendForDevice(device) != null) { "Unknown llama.cpp GPU device: $device" }
         return listOf("--device", device, "--gpu-layers", "auto", "--fit", "on")
+    }
+
+    /** llama-bench b13608 uses integer layer counts and --fit-target/--fit-ctx, not server flags. */
+    fun gpuBenchmarkArgs(device: String): List<String> {
+        require(backendForDevice(device) != null) { "Unknown llama.cpp GPU device: $device" }
+        return listOf("-ngl", "999", "-dev", device, "-fitt", "512", "-fitc", "512")
     }
 
     fun gpuUnsupported(exitCode: Int, output: String): Boolean =
