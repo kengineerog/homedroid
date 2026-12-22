@@ -4,51 +4,86 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/**
- * Which of the runtime's ggml backend libraries llama.cpp may find (#213).
- *
- * The runtime is built with GGML_BACKEND_DL: at startup every llama.cpp program calls
- * ggml_backend_load_all(), which loads each libggml-<name>*.so it finds in the executable's
- * folder and the working directory, before any `--device`/`-ngl` flag is looked at. The Vulkan
- * backend aborts (exit 134, "Vulkan 1.2 required") when it registers on a phone whose driver
- * is older, so CPU runs must not be able to find it at all.
- */
 object LlamaBackendsCore {
-    /** Folder inside the runtime that holds links to the CPU backends only; the working directory of CPU runs. */
     const val CPU_DIR = ".cpu-backends"
+    const val VULKAN_DIR = ".vulkan-backends"
+    const val OPENCL_DIR = ".opencl-backends"
 
     private val CPU_BACKEND = Regex("^libggml-cpu.*\\.so$")
+    private val VULKAN_BACKEND = Regex("^libggml-vulkan.*\\.so$")
+    private val OPENCL_BACKEND = Regex("^libggml-opencl.*\\.so$")
+    private val GPU_BACKENDS = listOf(VULKAN_BACKEND, OPENCL_BACKEND)
+    private val COMMON_RUNTIME_FILE = Regex("^(llama-server|llama-bench|lib.*\\.so)$")
 
-    /** The runtime files to link into [CPU_DIR]: the CPU backend variants, never a GPU backend. */
-    fun cpuBackendFiles(names: List<String>): List<String> = names.filter { CPU_BACKEND.matches(it) }.sorted()
+    fun cpuBackendFiles(names: List<String>): List<String> =
+        names.filter { CPU_BACKEND.matches(it) }.sorted()
 
-    /** Whether a run that ended with [exitCode] and [output] died because the GPU driver is too old for llama.cpp. */
+    fun gpuBackendFiles(names: List<String>, backend: String): List<String> {
+        val pattern = backendPattern(backend)
+        return names.filter { pattern.matches(it) }.sorted()
+    }
+
+    fun cpuRuntimeFiles(names: List<String>): List<String> =
+        commonRuntimeFiles(names) + cpuBackendFiles(names)
+
+    fun gpuRuntimeFiles(names: List<String>, backend: String): List<String> {
+        val selected = backendPattern(backend)
+        return (commonRuntimeFiles(names) + cpuBackendFiles(names) +
+            names.filter { selected.matches(it) }).distinct().sorted()
+    }
+
+    fun backendForDevice(device: String): String? = when {
+        device.startsWith("Vulkan", ignoreCase = true) -> "vulkan"
+        device.startsWith("GPUOpenCL", ignoreCase = true) ||
+            device.startsWith("OpenCL", ignoreCase = true) -> "opencl"
+        else -> null
+    }
+
     fun gpuUnsupported(exitCode: Int, output: String): Boolean =
         exitCode == 134 || output.contains("Vulkan 1.2 required", ignoreCase = true)
 
-    /**
-     * Makes [cpuDir] hold exactly the CPU backends of [runtimeDir]: a symlink to each, or, where
-     * the filesystem refuses symlinks, a copy. Cheap enough to run on every reconcile: it only
-     * touches what is wrong. A link that points anywhere but the current file, and a copy whose
-     * size or modification time differs from it (the runtime was replaced), are rebuilt.
-     */
     fun syncCpuDir(runtimeDir: File, cpuDir: File) {
-        cpuDir.mkdirs()
-        val want = cpuBackendFiles(runtimeDir.list().orEmpty().toList())
-        cpuDir.listFiles()?.filter { it.name !in want }?.forEach { it.deleteRecursively() }
-        for (name in want) {
+        syncDir(runtimeDir, cpuDir, cpuRuntimeFiles(runtimeDir.list().orEmpty().toList()))
+    }
+
+    fun syncBackendDir(runtimeDir: File, backendDir: File, backend: String) {
+        syncDir(runtimeDir, backendDir, gpuRuntimeFiles(runtimeDir.list().orEmpty().toList(), backend))
+    }
+
+    private fun commonRuntimeFiles(names: List<String>): List<String> = names
+        .filter { name -> COMMON_RUNTIME_FILE.matches(name) && GPU_BACKENDS.none { it.matches(name) } }
+        .sorted()
+
+    private fun backendPattern(backend: String): Regex = when (backend) {
+        "vulkan" -> VULKAN_BACKEND
+        "opencl" -> OPENCL_BACKEND
+        else -> throw IllegalArgumentException("Unknown llama.cpp backend: $backend")
+    }
+
+    private fun syncDir(runtimeDir: File, targetDir: File, wanted: List<String>) {
+        targetDir.mkdirs()
+        targetDir.listFiles()?.filter { it.name !in wanted }?.forEach { it.deleteRecursively() }
+        for (name in wanted) {
             val src = File(runtimeDir, name)
-            val link = File(cpuDir, name)
+            if (!src.isFile) continue
+            val link = File(targetDir, name)
             if (isCurrent(src, link)) continue
             Files.deleteIfExists(link.toPath())
-            try { Files.createSymbolicLink(link.toPath(), src.absoluteFile.toPath()) }
-            catch (_: Exception) { Files.copy(src.toPath(), link.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES) }
+            try {
+                Files.createSymbolicLink(link.toPath(), src.absoluteFile.toPath())
+            } catch (_: Exception) {
+                Files.copy(src.toPath(), link.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+            }
         }
     }
 
     private fun isCurrent(src: File, link: File): Boolean {
         val p = link.toPath()
-        if (Files.isSymbolicLink(p)) return try { Files.readSymbolicLink(p) == src.absoluteFile.toPath() && src.exists() } catch (_: Exception) { false }
+        if (Files.isSymbolicLink(p)) return try {
+            Files.readSymbolicLink(p) == src.absoluteFile.toPath() && src.exists()
+        } catch (_: Exception) {
+            false
+        }
         return link.isFile && link.length() == src.length() && link.lastModified() == src.lastModified()
     }
 }
