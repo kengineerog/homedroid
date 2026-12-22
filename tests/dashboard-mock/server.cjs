@@ -359,8 +359,24 @@ function createMockServer({log = console.warn, jobStepMs = 350, delayMs = 800, s
     }
     if (action === 'settings') {
       if (b.localModel && !a.files.some(x => x.file === b.localModel)) fail(400, 'Download that model first');
-      if ('contextSize' in b && (b.contextSize < 512 || b.contextSize > 32768)) fail(400, 'Context must be 512–32768 tokens');
-      for (const k of ['localModel', 'contextSize', 'threads', 'device', 'modelsDir', 'fallback']) if (k in b) a[k] = b[k];
+      if ('contextSize' in b && (!Number.isInteger(b.contextSize) || !(b.contextSize === 0 || (b.contextSize >= 512 && b.contextSize <= 2147483647)))) {
+        fail(400, 'Context must be 0 (model default) or at least 512 tokens');
+      }
+      if ('cacheType' in b && !['f16', 'q8_0', 'q4_0'].includes(b.cacheType)) fail(400, 'K/V cache type must be F16, Q8_0 or Q4_0');
+      if ('threads' in b && (!Number.isInteger(b.threads) || b.threads < 0 || b.threads > 64)) fail(400, 'Invalid thread count');
+      if ('device' in b && !['auto', 'cpu', 'gpu'].includes(b.device)) fail(400, 'Pick Auto, CPU or GPU');
+      if ('fallback' in b && b.fallback !== '' &&
+          (b.fallback.startsWith('local/') || !a.providers.some(x => b.fallback.startsWith(x.id + '/')))) {
+        fail(400, 'Pick a cloud model as the fallback');
+      }
+      if ('modelsDir' in b) {
+        const allowed = ['', null, '/storage/7A1B-22F0/Android/data/dev.homedroid/files/models'];
+        if (!allowed.includes(b.modelsDir)) fail(400, 'Pick one of the offered locations');
+        if (b.modelsDir !== a.modelsDir && a.download?.state === 'running') fail(409, 'Wait for the download to finish');
+      }
+      for (const k of ['localModel', 'contextSize', 'cacheType', 'threads', 'device', 'modelsDir', 'fallback']) {
+        if (k in b) a[k] = b[k];
+      }
       a.loadingUntil = Date.now() + delayMs; return send(res, ok);
     }
     if (action === 'key') { a.key = 'hd-' + F.hex(40); return send(res, ok); }
