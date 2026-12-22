@@ -151,7 +151,7 @@ class LlamaBackendsCoreTest {
 
     @Test fun installableRuntimeRequiresBothGpuBackendsAndCpuPrograms() {
         val valid = listOf(
-            "llama-server", "llama-bench", "libc++_shared.so",
+            "llama-server", "llama-bench", "libc++_shared.so", "libggml-base.so", "libggml.so", "libllama.so",
             "libggml-cpu-android_armv8.6_1.so", "libggml-vulkan.so", "libggml-opencl.so",
         )
         assertEquals(null, LlamaBackendsCore.runtimeBundleProblem(valid))
@@ -160,4 +160,11 @@ class LlamaBackendsCoreTest {
         assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml-vulkan.so")!!.contains("Vulkan backend"))
         assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml-opencl.so")!!.contains("OpenCL backend"))
         assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libc++_shared.so")!!.contains("libc++_shared.so"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml-base.so")!!.contains("libggml-base.so"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml.so")!!.contains("libggml.so"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libllama.so")!!.contains("libllama.so"))
+
+        val sizes = valid.associateWith { 1024L }
+        assertEquals(null, LlamaBackendsCore.runtimeFileProblem(sizes))
+        assertTrue(LlamaBackendsCore.runtimeFileProblem(sizes + ("libllama.so" to 0L))!!.contains("libllama.so"))
     }
