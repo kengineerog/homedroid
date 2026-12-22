@@ -109,6 +109,7 @@ class LlamaRuntime(context: Context) {
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
+            if (total > 0 && done + n > total) throw IOException("Runtime download exceeds the manifest size")
             out.write(buf, 0, n)
             done += n
             progress = done to total
@@ -131,7 +132,7 @@ class LlamaRuntime(context: Context) {
             GZIPInputStream(tgz.inputStream().buffered(), 1 shl 16).use { Tar(next).extract(it) }
         } catch (e: Exception) {
             next.deleteRecursively()
-            return "Couldn't unpack the llama.cpp runtime: \${e.message ?: e.javaClass.simpleName}"
+            return "Couldn't unpack the llama.cpp runtime: " + (e.message ?: e.javaClass.simpleName)
         }
         val sizes = next.listFiles()?.associate { file ->
             file.name to if (file.isFile) file.length() else 0L
@@ -145,7 +146,7 @@ class LlamaRuntime(context: Context) {
             File(next, ".sha256").writeText(want)
         } catch (e: IOException) {
             next.deleteRecursively()
-            return "Couldn't write the runtime checksum: \${e.message}"
+            return "Couldn't write the runtime checksum: " + e.message
         }
 
         val old = File(parent, "runtime.old")
@@ -164,7 +165,7 @@ class LlamaRuntime(context: Context) {
             return if (restored) {
                 "Couldn't install the runtime; the previous runtime was restored"
             } else {
-                "Couldn't install the runtime or restore the previous copy; it remains at \${old.path}"
+                "Couldn't install the runtime or restore the previous copy; it remains at " + old.path
             }
         }
         old.deleteRecursively()
