@@ -137,7 +137,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/qbittorrent/.homedroid-webui"}
+        "password": {
+          "file": "/var/lib/qbittorrent/.homedroid-webui"
+        }
       },
       "text": "Web UI login: admin / {password} (also used by the torrent command, Radarr, Sonarr and Prowlarr; if you change it in Tools → Options → Web UI, update those too)"
     },
@@ -171,7 +173,10 @@
     },
     "notice": {
       "fields": {
-        "secret": {"file": "/var/lib/aria2/aria2.conf", "pattern": "^rpc-secret=(\\S+)$"}
+        "secret": {
+          "file": "/var/lib/aria2/aria2.conf",
+          "pattern": "^rpc-secret=(\\S+)$"
+        }
       },
       "text": "RPC on this phone only, port 6800, path /jsonrpc, secret {secret} (Radarr, Sonarr and Prowlarr are connected for you)"
     },
@@ -371,7 +376,9 @@
     "name": "Home Assistant",
     "description": "Home automation hub. Network and cloud integrations work; USB radios and Bluetooth need root.",
     "port": 8123,
-    "after": ["mosquitto"],
+    "after": [
+      "mosquitto"
+    ],
     "setupNotice": true,
     "size": "≈ 900 MB",
     "arches": [
@@ -406,12 +413,27 @@
     "port": 18830,
     "size": "≈ 15 MB",
     "openable": false,
-    "connection": { "username": "homedroid", "passwordFile": "/var/lib/homedroid-mosquitto/default-password" },
+    "connection": {
+      "username": "homedroid",
+      "passwordFile": "/var/lib/homedroid-mosquitto/default-password"
+    },
     "install": "apk add --no-cache mosquitto mosquitto-clients\numask 077\ndata=/var/lib/homedroid-mosquitto\nmkdir -p \"$data\"\nif [ ! -s \"$data/passwords\" ]; then\n  if [ ! -s \"$data/default-password\" ]; then\n    password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n    [ \"${#password}\" -eq 32 ]\n    printf '%s\\n' \"$password\" > \"$data/default-password.tmp\"\n    mv -f \"$data/default-password.tmp\" \"$data/default-password\"\n  fi\n  mosquitto_passwd -b -c \"$data/passwords.tmp\" homedroid \"$(cat \"$data/default-password\")\"\n  mv -f \"$data/passwords.tmp\" \"$data/passwords\"\nfi\nif [ ! -e \"$data/mosquitto.conf\" ]; then\n  cat > \"$data/mosquitto.conf.tmp\" <<'CONF'\n# proot already confines this service to Homedroid's unprivileged Android UID.\nuser root\nlistener 18830 0.0.0.0\nallow_anonymous false\npassword_file /var/lib/homedroid-mosquitto/passwords\npersistence true\npersistence_location /var/lib/homedroid-mosquitto/\nlog_dest stderr\nCONF\n  mv -f \"$data/mosquitto.conf.tmp\" \"$data/mosquitto.conf\"\nfi",
     "uninstall": "apk del mosquitto mosquitto-clients",
-    "data": ["/var/lib/homedroid-mosquitto"],
-    "run": ["/usr/sbin/mosquitto", "-c", "/var/lib/homedroid-mosquitto/mosquitto.conf"],
-    "update": { "kind": "apk", "packages": ["mosquitto", "mosquitto-clients"] }
+    "data": [
+      "/var/lib/homedroid-mosquitto"
+    ],
+    "run": [
+      "/usr/sbin/mosquitto",
+      "-c",
+      "/var/lib/homedroid-mosquitto/mosquitto.conf"
+    ],
+    "update": {
+      "kind": "apk",
+      "packages": [
+        "mosquitto",
+        "mosquitto-clients"
+      ]
+    }
   },
   {
     "id": "immich",
@@ -530,7 +552,9 @@
     "env": {},
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/adguardhome/.initial-password"}
+        "password": {
+          "file": "/var/lib/adguardhome/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · DNS on port 1053; open the setup guide to point your devices at it"
     },
@@ -562,8 +586,12 @@
     },
     "notice": {
       "fields": {
-        "user": {"file": "/var/lib/stalwart/admin-user"},
-        "password": {"file": "/var/lib/stalwart/admin-password"}
+        "user": {
+          "file": "/var/lib/stalwart/admin-user"
+        },
+        "password": {
+          "file": "/var/lib/stalwart/admin-password"
+        }
       },
       "text": "Web admin login: {user} / {password} · open Mail in the dashboard for DNS records and mail app settings"
     },
@@ -598,7 +626,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/syncthing/.initial-password"}
+        "password": {
+          "file": "/var/lib/syncthing/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · show this phone's device ID under Actions → Show ID to pair your other devices"
     },
@@ -1351,6 +1381,110 @@
     "connection": {
       "username": "admin@homedroid.local",
       "passwordFile": "@data/brightbean/.homedroid-password"
+    }
+  },
+  {
+    "id": "jdownloader",
+    "name": "JDownloader 2",
+    "description": "Headless download manager. Manage it at my.jdownloader.org. After the first start, fill the email and password fields in appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json in Files, then restart this module. Downloads are kept in its Downloads folder.",
+    "port": 3129,
+    "size": "≈ 120 MB",
+    "arches": [
+      "arm64",
+      "amd64"
+    ],
+    "images": {
+      "server": "antlafarge/jdownloader:alpine-openjdk21"
+    },
+    "install": "true",
+    "uninstall": "true",
+    "data": [],
+    "run": [],
+    "env": {},
+    "services": [
+      {
+        "name": "server",
+        "image": "server",
+        "env": {
+          "JD_EMAIL": "",
+          "JD_PASSWORD": "",
+          "JD_DEVICENAME": "Homedroid-JDownloader",
+          "JAVA_OPTIONS": "-Xms128m -Xmx512m",
+          "LOG_FILE": "/jdownloader/logs/jd.docker.log"
+        },
+        "binds": [
+          [
+            "@data/config",
+            "/jdownloader/cfg"
+          ],
+          [
+            "@data/logs",
+            "/jdownloader/logs"
+          ],
+          [
+            "@storage",
+            "/jdownloader/downloads"
+          ]
+        ]
+      }
+    ],
+    "storage": {
+      "path": "/downloads",
+      "label": "Downloads"
+    },
+    "update": {
+      "kind": "oci"
+    },
+    "openable": false
+  },
+  {
+    "id": "navidrome",
+    "name": "Navidrome",
+    "description": "A lightweight music server for your collection. Streams to browsers and Subsonic-compatible music apps. Shares the Media library with Jellyfin and qBittorrent.",
+    "port": 4533,
+    "size": "≈ 90 MB",
+    "arches": [
+      "arm64",
+      "amd64"
+    ],
+    "images": {
+      "server": "navidrome/navidrome:0.65.0"
+    },
+    "install": "true",
+    "uninstall": "true",
+    "data": [],
+    "run": [],
+    "env": {},
+    "services": [
+      {
+        "name": "server",
+        "image": "server",
+        "env": {
+          "ND_PORT": "4533",
+          "ND_DATAFOLDER": "/data",
+          "ND_MUSICFOLDER": "/music",
+          "ND_LOGLEVEL": "info",
+          "ND_SCANSCHEDULE": "1h"
+        },
+        "binds": [
+          [
+            "@data/data",
+            "/data"
+          ],
+          [
+            "@storage",
+            "/music"
+          ]
+        ]
+      }
+    ],
+    "storage": {
+      "path": "/media",
+      "label": "Media library",
+      "shared": "Media"
+    },
+    "update": {
+      "kind": "oci"
     }
   }
 ]
