@@ -9,7 +9,7 @@ are the patch files in `native/patches/`.
 | Caddy | v2.11.4 | Apache-2.0 | https://github.com/caddyserver/caddy |
 | cloudflared | 2026.9.3 | Apache-2.0 | https://github.com/cloudflare/cloudflared |
 | Tailscale (tailscaled and CLI) | v1.102.5 | BSD-3-Clause | https://github.com/tailscale/tailscale |
-| llama.cpp (server and llama-bench, built by `native/build-llama.sh`; downloaded when local AI is turned on, not in the APK) | v0.5.0 (see `native/build-llama.sh`) | MIT | https://github.com/ggml-org/llama.cpp |
+| llama.cpp (server and llama-bench, built by `native/build-llama.sh`; downloaded when local AI is turned on, not in the APK) | b13608 (see `native/build-llama.sh`) | MIT | https://github.com/ggml-org/llama.cpp |
 | PRoot (Termux fork) | 5.1.107.95 | GPL-2.0-or-later | https://github.com/termux/proot |
 | talloc | 2.4.3 | LGPL-3.0-or-later | https://talloc.samba.org |
 | FFmpeg | 9.0.2 (LGPL build, no GPL components enabled) | LGPL-2.1-or-later | https://ffmpeg.org |
@@ -73,5 +73,7 @@ user installs the corresponding app, and remain under their own licenses:
 - Fireshare container image (GPL-3.0): https://github.com/fireshare-app/fireshare
 - OpenTubeX sync server container image (AGPL-3.0): https://github.com/OpenTubeX/sync-server
 - YTPTube container image (MIT, with Debian, Python, ffmpeg and yt-dlp inside under their own licenses): https://github.com/arabcoders/ytptube
+- JDownloader 2 headless container image definition/wrapper (MIT): https://github.com/antlafarge/jdownloader. The JDownloader application is downloaded by that image and is governed by its own license and terms.
+- Navidrome container image (GPL-3.0): https://github.com/navidrome/navidrome
 - opencode release binary (MIT): https://github.com/anomalyco/opencode. It sends your prompts and code to the AI provider you configure.
 - BrightBean Studio source archive (AGPL-3.0): https://github.com/brightbeanxyz/brightbean-studio

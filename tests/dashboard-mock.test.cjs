@@ -946,3 +946,74 @@ test('start order: modules list shows catalog and user "start after"; saving val
   assert.equal((await bad('homeassistant', {after: []})).status, 200);
   assert.deepEqual((await app('homeassistant')).startAfterUser, []);
 });
+
+
+test('mock AI settings persist model-default context and K/V cache, and reject invalid requests without partial saves', async t => {
+  const f = await fixture(t);
+  const before = await f.request('ai');
+  assert.equal(before.status, 200);
+  assert.equal(before.data.cacheType, 'q8_0');
+
+  const saved = await f.request('ai/settings', 'POST', {contextSize: 0, cacheType: 'q4_0'});
+  assert.equal(saved.status, 200);
+  const after = await f.request('ai');
+  assert.equal(after.data.contextSize, 0);
+  assert.equal(after.data.cacheType, 'q4_0');
+
+  const large = await f.request('ai/settings', 'POST', {contextSize: 65536});
+  assert.equal(large.status, 200);
+  assert.equal((await f.request('ai')).data.contextSize, 65536);
+
+  const invalidCache = await f.request('ai/settings', 'POST', {cacheType: 'invalid'});
+  assert.equal(invalidCache.status, 400);
+  const invalidThreads = await f.request('ai/settings', 'POST', {cacheType: 'f16', threads: 65});
+  assert.equal(invalidThreads.status, 400);
+  const unchanged = await f.request('ai');
+  assert.equal(unchanged.data.cacheType, 'q4_0');
+  assert.equal(unchanged.data.contextSize, 65536);
+
+  const page = await fetch(f.base);
+  assert.match(await page.text(), /oninput\s*=\s*\$('#aiRunForm'\)\.onchange/);
+});
+
+
+test('mock AI settings reject malformed values and unsafe model paths atomically', async t => {
+  const f = await fixture(t);
+  const initial = (await f.request('ai')).data;
+  const fail = async body => {
+    const response = await f.request('ai/settings', 'POST', body);
+    assert.equal(response.status, 400);
+  };
+
+  await fail({contextSize: '65536'});
+  await fail({contextSize: 65536.5});
+  await fail({threads: '4'});
+  await fail({cacheType: 7});
+  await fail({device: null});
+  await fail({localModel: '../outside.gguf'});
+
+  const after = (await f.request('ai')).data;
+  assert.equal(after.contextSize, initial.contextSize);
+  assert.equal(after.threads, initial.threads);
+  assert.equal(after.cacheType, initial.cacheType);
+  assert.equal(after.device, initial.device);
+  assert.equal(after.localModel, initial.localModel);
+});
+
+test('mock AI settings clear the selected model when switching storage without that file', async t => {
+  const f = await fixture(t);
+  const initial = (await f.request('ai')).data;
+  assert.ok(initial.localModel);
+  const switched = await f.request('ai/settings', 'POST', {
+    localModel: initial.localModel,
+    modelsDir: '',
+    contextSize: initial.contextSize,
+    cacheType: initial.cacheType,
+    threads: initial.threads,
+    device: initial.device,
+  });
+  assert.equal(switched.status, 200);
+  const after = (await f.request('ai')).data;
+  assert.equal(after.modelsDir, null);
+  assert.equal(after.localModel, null);
+});

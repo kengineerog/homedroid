@@ -54,8 +54,35 @@ class AiConfig(ctx: Context) {
         set(v) = prefs.edit().putString("local_model", v).apply()
 
     var contextSize: Int
-        get() = prefs.getInt("context", 4096)
-        set(v) = prefs.edit().putInt("context", v).apply()
+        get() {
+            val extended = if (prefs.contains("context_extended")) prefs.getInt("context_extended", 4096) else null
+            val legacy = prefs.getInt("context", LlamaSettingsCore.LEGACY_DEFAULT_CONTEXT_TOKENS)
+            val snapshot = if (prefs.contains("context_legacy_snapshot")) {
+                prefs.getInt("context_legacy_snapshot", legacy)
+            } else null
+            val value = LlamaSettingsCore.storedContextSize(extended, legacy, snapshot)
+            if (extended != null && snapshot != null && legacy != snapshot) {
+                val mirror = LlamaSettingsCore.legacyContextSize(value)
+                prefs.edit()
+                    .putInt("context_extended", value)
+                    .putInt("context", mirror)
+                    .putInt("context_legacy_snapshot", mirror)
+                    .apply()
+            }
+            return value
+        }
+        set(v) {
+            val legacy = LlamaSettingsCore.legacyContextSize(v)
+            prefs.edit()
+                .putInt("context_extended", v)
+                .putInt("context", legacy)
+                .putInt("context_legacy_snapshot", legacy)
+                .apply()
+        }
+
+    var cacheType: String
+        get() = prefs.getString("cache_type", "q8_0")!!
+        set(v) = prefs.edit().putString("cache_type", v).apply()
 
     /** CPU threads for the local model; 0 picks half the cores (the fast ones, usually). */
     var threads: Int
@@ -212,7 +239,8 @@ class Ai(context: Context) {
     }
 
     /** The context window of [t] in tokens when it is known: the on-phone model's; null for a cloud service. */
-    fun contextTokens(t: AiCore.Target): Int? = if (t.local) cfg.contextSize else null
+    fun contextTokens(t: AiCore.Target): Int? =
+        if (t.local) LlamaSettingsCore.contextBudgetTokens(cfg.contextSize) else null
 
     /** One non-streaming chat completion, whole: the MCP agent reads its tool calls. */
     fun complete(t: AiCore.Target, body: JSONObject, readTimeoutMs: Int? = null): JSONObject {
@@ -281,6 +309,7 @@ class Ai(context: Context) {
             })
             .put("localError", healthError ?: JSONObject.NULL)
             .put("contextSize", cfg.contextSize)
+            .put("cacheType", cfg.cacheType)
             .put("threads", cfg.threads)
             .put("effectiveThreads", cfg.effectiveThreads)
             .put("fallback", cfg.fallback)
@@ -341,46 +370,91 @@ class Ai(context: Context) {
         }
     }
 
-    private fun saveSettings(body: JSONObject): Response {
-        var restart = false
-        if (body.has("localModel")) {
-            val f = body.optString("localModel").ifEmpty { null }
-            if (f != null && !File(modelsDir, f).isFile) return Response.error(400, "Download that model first")
-            if (f != cfg.localModel) { cfg.localModel = f; restart = true }
+    @Synchronized private fun saveSettings(body: JSONObject): Response {
+        val nextContextSize = if (body.has("contextSize")) {
+            LlamaSettingsCore.intValue(body.opt("contextSize"))
+                ?: return Response.error(400, "Context must be an integer: 0 (model default) or at least 512 tokens")
+        } else cfg.contextSize
+        if (!LlamaSettingsCore.validContextSize(nextContextSize)) {
+            return Response.error(400, "Context must be 0 (model default) or at least 512 tokens")
         }
-        if (body.has("contextSize")) {
-            val c = body.getInt("contextSize")
-            if (c !in 512..32768) return Response.error(400, "Context must be 512–32768 tokens")
-            if (c != cfg.contextSize) { cfg.contextSize = c; restart = true }
+
+        val nextCacheType = if (body.has("cacheType")) {
+            body.opt("cacheType") as? String
+                ?: return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
+        } else cfg.cacheType
+        if (!LlamaSettingsCore.validCacheType(nextCacheType)) {
+            return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
         }
-        if (body.has("threads")) {
-            val t = body.getInt("threads")
-            if (t !in 0..64) return Response.error(400, "Invalid thread count")
-            if (t != cfg.threads) { cfg.threads = t; restart = true }
+
+        val nextThreads = if (body.has("threads")) {
+            LlamaSettingsCore.intValue(body.opt("threads"))
+                ?: return Response.error(400, "Thread count must be an integer from 0 to 64")
+        } else cfg.threads
+        if (nextThreads !in 0..64) return Response.error(400, "Invalid thread count")
+
+        val nextDevice = if (body.has("device")) {
+            body.opt("device") as? String ?: return Response.error(400, "Pick Auto, CPU or GPU")
+        } else llama.device
+        if (nextDevice !in setOf("auto", "cpu", "gpu")) return Response.error(400, "Pick Auto, CPU or GPU")
+
+        val nextFallback = if (body.has("fallback")) {
+            body.opt("fallback") as? String ?: return Response.error(400, "Invalid fallback model")
+        } else cfg.fallback
+        if (nextFallback.isNotEmpty() &&
+            (nextFallback.startsWith("local/") || cfg.providers.none { nextFallback.startsWith(it.id + "/") })
+        ) {
+            return Response.error(400, "Pick a cloud model as the fallback")
         }
-        if (body.has("device")) {
-            val d = body.optString("device")
-            if (d !in setOf("auto", "cpu", "gpu")) return Response.error(400, "Pick Auto, CPU or GPU")
-            if (d != llama.device) { llama.device = d; restart = true }
-        }
-        if (body.has("fallback")) {
-            val f = body.optString("fallback")
-            if (f.isNotEmpty() && (f.startsWith("local/") || cfg.providers.none { f.startsWith(it.id + "/") })) {
-                return Response.error(400, "Pick a cloud model as the fallback")
+
+        val nextModelsDir = if (body.has("modelsDir")) {
+            when (val value = body.opt("modelsDir")) {
+                JSONObject.NULL -> null
+                is String -> value.ifEmpty { null }
+                else -> return Response.error(400, "Pick one of the offered locations")
             }
-            cfg.fallback = f
-        }
+        } else cfg.modelsDir
         if (body.has("modelsDir")) {
-            val d = body.optString("modelsDir").ifEmpty { null }
-            val allowed = listOf<String?>(null) + Storage.volumes(ctx).filter { it.removable }.mapNotNull { v -> v.appDir?.let { File(it, "models").path } }
-            if (d !in allowed) return Response.error(400, "Pick one of the offered locations")
-            if (d != cfg.modelsDir) {
-                if (download?.state == "running") return Response.error(409, "Wait for the download to finish")
-                cfg.modelsDir = d
-                cfg.localModel = cfg.localModel?.takeIf { File(dir(ctx), it).isFile }
-                restart = true
+            val allowed = listOf<String?>(null) + Storage.volumes(ctx).filter { it.removable }
+                .mapNotNull { v -> v.appDir?.let { File(it, "models").path } }
+            if (nextModelsDir !in allowed) return Response.error(400, "Pick one of the offered locations")
+            if (nextModelsDir != cfg.modelsDir && LlamaSettingsCore.modelDownloadActive(download?.state)) {
+                return Response.error(409, "Wait for the download to finish")
             }
         }
+
+        val nextModelsDirectory = nextModelsDir?.let(::File) ?: File(ctx.filesDir, "ai/models")
+        val requestedModel = if (body.has("localModel")) {
+            when (val value = body.opt("localModel")) {
+                JSONObject.NULL -> null
+                is String -> value.ifEmpty { null }
+                else -> return Response.error(400, "Choose a downloaded model or none")
+            }
+        } else cfg.localModel
+        if (requestedModel != null && !LlamaSettingsCore.validModelFileName(requestedModel)) {
+            return Response.error(400, "Model names must be GGUF file names")
+        }
+        val modelsDirChanged = nextModelsDir != cfg.modelsDir
+        val requestedModelExists = requestedModel?.let { File(nextModelsDirectory, it).isFile } == true
+        val nextLocalModel = LlamaSettingsCore.modelAfterDirectoryChange(
+            currentModel = cfg.localModel,
+            requestedModel = requestedModel,
+            directoryChanged = modelsDirChanged,
+            requestedModelExists = requestedModelExists,
+        )
+        if (body.has("localModel") && nextLocalModel != null && !requestedModelExists) {
+            return Response.error(400, "Download that model first")
+        }
+
+        var restart = false
+        if (nextLocalModel != cfg.localModel) { cfg.localModel = nextLocalModel; restart = true }
+        if (nextContextSize != cfg.contextSize) { cfg.contextSize = nextContextSize; restart = true }
+        if (nextCacheType != cfg.cacheType) { cfg.cacheType = nextCacheType; restart = true }
+        if (nextThreads != cfg.threads) { cfg.threads = nextThreads; restart = true }
+        if (nextDevice != llama.device) { llama.device = nextDevice; restart = true }
+        if (nextFallback != cfg.fallback) cfg.fallback = nextFallback
+        if (nextModelsDir != cfg.modelsDir) { cfg.modelsDir = nextModelsDir; restart = true }
+
         if (restart && cfg.enabled) ServerService.reconcile(ctx, forceRestart = setOf(SERVICE))
         return Response.ok()
     }
@@ -423,7 +497,7 @@ class Ai(context: Context) {
 
     private fun startDownload(body: JSONObject): Response {
         if (!localSupported) return Response.error(409, unsupportedMessage())
-        if (download?.state == "running") return Response.error(409, "Another model is downloading")
+        if (LlamaSettingsCore.modelDownloadActive(download?.state)) return Response.error(409, "Another model is downloading")
         val entry = AiCore.CATALOG.firstOrNull { it.id == body.optString("id") }
         val url = entry?.url ?: body.optString("url").trim()
         val name = Regex("[A-Za-z0-9._-]+\\.gguf").matchEntire(url.substringBefore('?').substringAfterLast('/'))?.value
@@ -527,7 +601,9 @@ class Ai(context: Context) {
      */
     private fun benchmark(): Response {
         val file = cfg.localModel?.let { File(modelsDir, it) }?.takeIf { it.isFile } ?: return Response.error(409, "Pick a model to run first")
-        if (!llama.installed) return Response.error(409, "Install llama.cpp first")
+        if (!llama.supported) return Response.error(409, "On-phone AI isn't supported by this CPU or Android version")
+        if (llama.outdated) return Response.error(409, "Update the llama.cpp runtime before benchmarking")
+        if (!llama.installed) return Response.error(409, "Install or repair llama.cpp first")
         return job("Benchmarking ${file.name}") {
             benchmarking = true
             try {
@@ -557,20 +633,25 @@ class Ai(context: Context) {
             val file = c.localModel ?: return null
             val model = File(dir(ctx), file)
             val llama = LlamaRuntime(ctx)
-            if (!c.enabled || benchmarking || !model.isFile || !llama.installed) return null
+            if (!c.enabled || benchmarking || !model.isFile || !llama.supported || !llama.installed || llama.outdated) return null
             val args = listOf(
                 "-m", model.absolutePath, "--alias", alias(file),
                 "--host", "127.0.0.1", "--port", AiCore.LOCAL_PORT.toString(),
-                "-c", c.contextSize.toString(), "-t", c.effectiveThreads.toString(),
+            ) + LlamaSettingsCore.runtimeArgs(c.contextSize, c.cacheType) + listOf(
+                "-t", c.effectiveThreads.toString(),
                 // llama.cpp's threads busy-wait for work by default (poll 50): on a phone that kept
                 // ~7 cores spinning while idle and drained the battery (0.9.0). Sleep instead, and
                 // let go of the model after 10 idle minutes (it reloads in seconds when asked).
                 "--poll", "0", "--sleep-idle-seconds", "600",
                 // The model's own chat template, which the MCP agent's tool calls need.
                 "--jinja",
-            ) + llama.deviceArgs()
+            )
+            val (deviceArgs, runDir) = llama.serverLaunch()
+            val launchArgs = args + deviceArgs
+            // The executable and shared libraries come from the same isolated backend folder.
+            // This keeps an unsupported Vulkan driver from blocking a working OpenCL backend.
             // The key goes through the environment so it doesn't show up in the process list.
-            return Spec(SERVICE, llama.command("llama-server", args), mapOf("LLAMA_API_KEY" to c.localKey), llama.serverDir())
+            return Spec(SERVICE, llama.command("llama-server", launchArgs, runDir), mapOf("LLAMA_API_KEY" to c.localKey), runDir)
         }
     }
 }

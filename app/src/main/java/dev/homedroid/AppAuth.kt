@@ -50,8 +50,16 @@ object AppAuth {
      * Returns null when [app] has no `authSetup` or already has an admin account configured.
      */
     fun statusFor(apps: Apps, app: AppDef): AppAuthCore.LoginSetupStatus? {
-        val dir = configDir(apps, app) ?: return null
-        return statusFor(dir, app, ::readAudiobookshelfRootUser)
+        val spec = app.authSetup ?: return null
+        val dir = configDir(apps, app)
+            ?: return AppAuthCore.LoginSetupStatus(pending = true, localOnly = true)
+        return statusFor(dir, app) { dbFile ->
+            when (spec.kind) {
+                AppAuthCore.KIND_AUDIOBOOKSHELF -> readAudiobookshelfRootUser(dbFile)
+                AppAuthCore.KIND_NAVIDROME -> readNavidromeUser(dbFile)
+                else -> null
+            }
+        }
     }
 
     /** Testable seam for [statusFor] accepting an explicit [configDir] and root-user reader. */
@@ -61,15 +69,27 @@ object AppAuth {
         dbHasRootUser: (File) -> Boolean?,
     ): AppAuthCore.LoginSetupStatus? {
         val spec = app.authSetup ?: return null
-        if (spec.kind != AppAuthCore.KIND_AUDIOBOOKSHELF) return null
-        val dbFile = File(configDir, AppAuthCore.AUDIOBOOKSHELF_DB)
-        val dbExists = try {
-            dbFile.isFile
-        } catch (_: SecurityException) {
-            false
+        return when (spec.kind) {
+            AppAuthCore.KIND_AUDIOBOOKSHELF -> {
+                val dbFile = File(configDir, AppAuthCore.AUDIOBOOKSHELF_DB)
+                val dbExists = try {
+                    dbFile.isFile
+                } catch (_: SecurityException) {
+                    false
+                }
+                AppAuthCore.status(dbExists, readState(configDir)) { dbHasRootUser(dbFile) }
+            }
+            AppAuthCore.KIND_NAVIDROME -> {
+                val dbFile = File(configDir, AppAuthCore.NAVIDROME_DB)
+                val dbExists = try {
+                    dbFile.isFile
+                } catch (_: SecurityException) {
+                    false
+                }
+                AppAuthCore.navidromeStatus(dbExists) { dbHasRootUser(dbFile) }
+            }
+            else -> AppAuthCore.LoginSetupStatus(pending = true, localOnly = true)
         }
-        val state = readState(configDir)
-        return AppAuthCore.status(dbExists, state) { dbHasRootUser(dbFile) }
     }
 
     /**
@@ -78,8 +98,15 @@ object AppAuth {
      */
     fun isLoginConfigured(apps: Apps, app: AppDef): Boolean {
         val spec = app.authSetup ?: return true
-        val dir = configDir(apps, app) ?: return spec.kind != AppAuthCore.KIND_AUDIOBOOKSHELF
-        return isLoginConfigured(dir, app, ::readAudiobookshelfRootUser)
+        if (!AppAuthCore.supportsSetupKind(spec.kind)) return false
+        val dir = configDir(apps, app) ?: return false
+        return isLoginConfigured(dir, app) { dbFile ->
+            when (spec.kind) {
+                AppAuthCore.KIND_AUDIOBOOKSHELF -> readAudiobookshelfRootUser(dbFile)
+                AppAuthCore.KIND_NAVIDROME -> readNavidromeUser(dbFile)
+                else -> null
+            }
+        }
     }
 
     /** Testable seam for [isLoginConfigured]. */
@@ -101,16 +128,24 @@ object AppAuth {
         confirmPassword: String?,
         onRestartFallback: () -> Unit = {},
     ): SetupResult {
-        val dir = configDir(apps, app)
+        val spec = app.authSetup
             ?: return error(400, "${app.name} does not support dashboard login setup", AppAuthCore.ERR_UNSUPPORTED)
-        return setupAudiobookshelfLogin(
-            configDir = dir,
-            app = app,
-            username = username,
-            password = password,
-            confirmPassword = confirmPassword,
-            onRestartFallback = onRestartFallback,
-        )
+        return when (spec.kind) {
+            AppAuthCore.KIND_AUDIOBOOKSHELF -> {
+                val dir = configDir(apps, app)
+                    ?: return error(400, "${app.name} does not support dashboard login setup", AppAuthCore.ERR_UNSUPPORTED)
+                setupAudiobookshelfLogin(
+                    configDir = dir,
+                    app = app,
+                    username = username,
+                    password = password,
+                    confirmPassword = confirmPassword,
+                    onRestartFallback = onRestartFallback,
+                )
+            }
+            AppAuthCore.KIND_NAVIDROME -> setupNavidromeLogin(app, username, password, confirmPassword)
+            else -> error(400, "${app.name} does not support dashboard login setup", AppAuthCore.ERR_UNSUPPORTED)
+        }
     }
 
     /**
@@ -314,6 +349,85 @@ object AppAuth {
         }
     }
 
+    /** Creates Navidrome's first administrator through its loopback-only native API. */
+    private fun setupNavidromeLogin(
+        app: AppDef,
+        username: String,
+        password: String,
+        confirmPassword: String?,
+    ): SetupResult {
+        AppAuthCore.validateCredentials(username, password, confirmPassword)?.let {
+            return error(400, it, AppAuthCore.ERR_VALIDATION)
+        }
+        val payload = AppAuthCore.navidromeSetupPayload(username, password, BuildConfig.VERSION_NAME)
+        return synchronized(setupLock) {
+            val reply = try {
+                tcpTransport("127.0.0.1", app.port).request(
+                    "POST",
+                    AppAuthCore.NAVIDROME_SETUP_PATH,
+                    payload.toString(),
+                )
+            } catch (_: IOException) {
+                return@synchronized error(
+                    503,
+                    "Couldn't reach ${app.name}; wait until it is running and try again",
+                    AppAuthCore.ERR_UNREACHABLE,
+                )
+            }
+            when (reply.code) {
+                201 -> SetupResult(200, JSONObject().put("ready", true))
+                409 -> error(409, "${app.name} login is already configured", AppAuthCore.ERR_ALREADY_CONFIGURED)
+                400, 413 -> error(
+                    400,
+                    "${app.name} rejected the first-admin details (HTTP ${reply.code})",
+                    AppAuthCore.ERR_REJECTED,
+                )
+                429 -> error(429, "${app.name} is rate-limiting setup; wait and try again", AppAuthCore.ERR_RATE_LIMITED)
+                else -> error(
+                    502,
+                    "${app.name} returned an unexpected setup response (HTTP ${reply.code})",
+                    AppAuthCore.ERR_UNEXPECTED,
+                )
+            }
+        }
+    }
+
+    private fun readNavidromeUser(dbFile: File): Boolean? {
+        if (!dbFile.isFile) return false
+        val header = ByteArray(100)
+        val read = try {
+            dbFile.inputStream().buffered().use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) break
+                    offset += count
+                }
+                offset
+            }
+        } catch (_: IOException) {
+            return null
+        }
+        if (read < header.size || !DbFiles.isSqlite(header)) return false
+        return try {
+            val noDeleteHandler = DatabaseErrorHandler { }
+            SQLiteDatabase.openDatabase(
+                dbFile.path,
+                null,
+                SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+                noDeleteHandler,
+            ).use { db ->
+                db.rawQuery("SELECT 1 FROM user LIMIT 1", null).use { cursor ->
+                    cursor.moveToFirst()
+                }
+            }
+        } catch (e: SQLiteException) {
+            if (e.message?.contains("no such table", ignoreCase = true) == true) false else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun readState(configDir: File): String? {
         val file = File(configDir, AppAuthCore.STATE_FILE)
         return try {
@@ -332,11 +446,19 @@ object AppAuth {
         if (!dbFile.isFile) return false
         val header = ByteArray(100)
         val read = try {
-            dbFile.inputStream().use { it.read(header) }
+            dbFile.inputStream().buffered().use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) break
+                    offset += count
+                }
+                offset
+            }
         } catch (_: IOException) {
             return null
         }
-        if (read < 100 || !DbFiles.isSqlite(header)) return false
+        if (read < header.size || !DbFiles.isSqlite(header)) return false
         return try {
             val noDeleteHandler = DatabaseErrorHandler { }
             SQLiteDatabase.openDatabase(

@@ -325,7 +325,8 @@ class AppsActivity : MobileActivity() {
             val loginPending = installed && !off && d?.state == Supervisor.State.RUNNING &&
                 AppAuth.statusFor(apps, app)?.pending == true
             c.install.setVisibleIfChanged(!installed)
-            c.open.setVisibleIfChanged(installed && !off && d?.state == Supervisor.State.RUNNING && app.openable && !loginPending)
+            val canOpenLocally = app.openable || app.authSetup?.kind == AppAuthCore.KIND_NAVIDROME
+            c.open.setVisibleIfChanged(installed && !off && d?.state == Supervisor.State.RUNNING && canOpenLocally && !loginPending)
             c.setupLogin.setVisibleIfChanged(loginPending)
             c.turnOn.setVisibleIfChanged(installed && off)
             c.update.setVisibleIfChanged(installed)
@@ -510,7 +511,8 @@ class AppsActivity : MobileActivity() {
             getString(R.string.apps_setup_login_title, app.name),
             getString(R.string.apps_setup_login_hint, app.name, app.port),
         )
-        val userField = design.field(s.body, getString(R.string.apps_setup_login_username), "root")
+        val initialUsername = if (app.authSetup?.kind == AppAuthCore.KIND_NAVIDROME) "admin" else "root"
+        val userField = design.field(s.body, getString(R.string.apps_setup_login_username), initialUsername)
         val passField = design.field(s.body, getString(R.string.apps_setup_login_password), "", secret = true)
         val confirmField = design.field(s.body, getString(R.string.apps_setup_login_confirm_password), "", secret = true)
         var closed = false
@@ -605,6 +607,7 @@ class AppsActivity : MobileActivity() {
         AppAuthCore.ERR_ALREADY_CONFIGURED -> getString(R.string.apps_setup_login_err_already_configured, app.name)
         AppAuthCore.ERR_UNREACHABLE -> getString(R.string.apps_setup_login_err_unreachable, app.name)
         AppAuthCore.ERR_UNEXPECTED -> getString(R.string.apps_setup_login_err_unexpected, app.name)
+        AppAuthCore.ERR_RATE_LIMITED -> getString(R.string.apps_setup_login_err_rate_limited, app.name)
         AppAuthCore.ERR_REJECTED, AppAuthCore.ERR_VALIDATION -> getString(R.string.apps_setup_login_err_rejected, app.name)
         AppAuthCore.ERR_UNSUPPORTED -> getString(R.string.apps_setup_login_err_unsupported, app.name)
         else -> getString(R.string.common_something_wrong)

@@ -1434,12 +1434,14 @@ html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color
         <div id="aiLocalStatus"></div>
         <form id="aiRunForm" class="ai-row">
           <label class="field">Model to run<select name="localModel"></select></label>
-          <label class="field">Context<select name="contextSize"><option value="2048">2k tokens</option><option value="4096">4k tokens</option><option value="8192">8k tokens</option><option value="16384">16k tokens</option></select></label>
+          <label class="field">Context tokens<input name="contextSize" type="number" min="0" max="2147483647" step="1" value="4096" inputmode="numeric"></label>
+          <label class="field">K/V cache<select name="cacheType"><option value="q8_0">Q8_0 · balanced</option><option value="q4_0">Q4_0 · smaller</option><option value="f16">F16 · compatibility</option></select></label>
           <label class="field">Run on<select name="device"><option value="auto">Auto (fastest)</option><option value="cpu">CPU</option><option value="gpu">GPU</option></select></label>
           <label class="field">CPU threads<select name="threads"></select></label>
           <label class="field">Models are kept<select name="modelsDir"></select></label>
           <div style="align-self:end"><button class="btn" type="submit">Save</button></div>
         </form>
+        <div class="hint">Set context to 0 to use the model's trained default. Larger contexts need more shared phone memory. Q8_0 halves K/V cache storage versus F16; Q4_0 uses less again with a greater precision trade-off. Quantized cache enables Flash Attention automatically.</div>
         <div id="aiDownload"></div>
         <div id="aiCatalog"></div>
         <form id="aiUrlForm" class="row" style="flex-wrap:wrap">
@@ -2983,6 +2985,14 @@ const DASH_ROWS = [
   ['Only addresses on your own network are allowed', 'Somente endereços da sua própria rede são permitidos', 'يُسمح فقط بعناوين شبكتك الخاصة', 'Разрешены только адреса вашей собственной сети'],
   ['That isn’t a valid IP address', 'Esse não é um endereço IP válido', 'هذا ليس عنوان IP صالحًا', 'Это не похоже на IP-адрес'],
   ['That isn’t a valid hostname', 'Esse não é um nome de host válido', 'هذا ليس اسم مضيف صالحًا', 'Это не похоже на имя хоста'],
+  ['Power Management', 'Gerenciamento de energia', 'إدارة الطاقة', 'Управление питанием'],
+  ['app password', 'senha de app', 'كلمة مرور التطبيق', 'пароль приложения'],
+  ['Cloud models send your messages to that company.', 'Modelos na nuvem enviam suas mensagens para essa empresa.', 'ترسل النماذج السحابية رسائلك إلى تلك الشركة.', 'Облачные модели отправляют ваши сообщения этой компании.'],
+  ['forward the port on your router', 'redirecionar a porta no roteador', 'إعادة توجيه المنفذ على جهاز التوجيه', 'пробросить порт на маршрутизаторе'],
+  ['always let in', 'sempre permitido', 'يُسمح به دائمًا', 'всегда разрешено'],
+  ['Enable Desktop webcam', 'Ativar webcam do Desktop', 'تفعيل كاميرا الويب في تطبيق Desktop', 'Включить веб-камеру Desktop'],
+  ['Root features', 'Recursos de root', 'ميزات الجذر', 'Функции root'],
+  ['Extra features for phones rooted with Magisk, KernelSU or APatch. Everything is off until you turn it on, and Homedroid never roots a phone itself.', 'Recursos extras para celulares com root via Magisk, KernelSU ou APatch. Tudo fica desativado até você ativar, e o Homedroid nunca faz root no celular.', 'ميزات إضافية للهواتف التي تم عمل روت لها باستخدام Magisk أو KernelSU أو APatch. كل شيء معطّل حتى تفعّله، ولا يقوم Homedroid بعمل روت للهاتف.', 'Дополнительные функции для телефонов с root через Magisk, KernelSU или APatch. Всё выключено, пока вы не включите это сами; Homedroid не получает root-доступ к телефону.'],
 // ---- rows end
 ];
 /** The dashboard language: the saved choice (localStorage hd.lang) or the browser's, if a catalogue exists for it. */
@@ -3843,7 +3853,7 @@ const MODULE_LOGOS = new Set([
   'tailscale', 'vaultwarden', 'ytptube',
 ]);
 const MODULE_GLYPHS = new Map([
-  ['ai', 'sparkle'], ['aria2', 'download'], ['camera', 'camera'], ['n8n', 'flow'], ['network', 'net'],
+  ['ai', 'sparkle'], ['aria2', 'download'], ['camera', 'camera'], ['jdownloader', 'download'], ['n8n', 'flow'], ['navidrome', 'music'], ['network', 'net'],
   ['ir', 'ir'], ['repeater', 'wifi'], ['solver', 'shield'], ['ssh', 'terminal'], ['tunnel', 'cloud'],
   ['web', 'globe'], ['wol', 'power'],
 ]);
@@ -5170,7 +5180,7 @@ function appLoginDialog(x) {
     <div class="dlg-head"><h3 id="modalTitle">${esc(copy.title(x.name))}</h3></div>
     <div class="dlg-body">
       <div class="hint">${esc(x.loginSetup?.pending && x.port ? copy.hintPort(x.name, x.port) : copy.hintPlain(x.name))}</div>
-      <label class="field">${esc(copy.username)}<input name="username" required maxlength="64" value="root" autocomplete="username" spellcheck="false"></label>
+      <label class="field">${esc(copy.username)}<input name="username" required maxlength="64" value="${x.id === 'navidrome' ? 'admin' : 'root'}" autocomplete="username" spellcheck="false"></label>
       <label class="field">${esc(copy.password)}<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
       <label class="field">${esc(copy.confirm)}<input name="confirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
     </div>
@@ -6542,7 +6552,7 @@ async function renderAi() {
   setHTML(f.modelsDir, s.modelsDirs.map(d => `<option value="${esc(d.path || '')}">${esc(d.label)}</option>`).join(''));
   f.modelsDir.closest('label').classList.toggle('hidden', s.modelsDirs.length < 2);
   if (!$('#aiRunForm').dataset.dirty) {
-    f.localModel.value = s.localModel || ''; f.contextSize.value = s.contextSize; f.threads.value = s.threads; f.device.value = s.device;
+    f.localModel.value = s.localModel || ''; f.contextSize.value = s.contextSize; f.cacheType.value = s.cacheType; f.threads.value = s.threads; f.device.value = s.device;
     f.modelsDir.value = s.modelsDirs.find(d => d.path === s.modelsDir)?.path || '';
   }
   const d = s.download;
@@ -6585,11 +6595,11 @@ function renderAiCloud(s) {
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \\
   -d '{"model": "${esc(s.models[0]?.id || 'local/…')}", "messages": [{"role": "user", "content": "Hello"}]}'</pre>`);
 }
-$('#aiRunForm').onchange = () => { $('#aiRunForm').dataset.dirty = '1'; };
+$('#aiRunForm').oninput = $('#aiRunForm').onchange = () => { $('#aiRunForm').dataset.dirty = '1'; };
 $('#aiRunForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target.elements;
-  const ok = await run(api('ai/settings', {method: 'POST', body: {localModel: f.localModel.value, contextSize: +f.contextSize.value, threads: +f.threads.value, device: f.device.value,
+  const ok = await run(api('ai/settings', {method: 'POST', body: {localModel: f.localModel.value, contextSize: +f.contextSize.value, cacheType: f.cacheType.value, threads: +f.threads.value, device: f.device.value,
     ...(f.modelsDir.closest('label').classList.contains('hidden') ? {} : {modelsDir: f.modelsDir.value})}}), 'Saved; the model restarts');
   if (ok) delete e.target.dataset.dirty;
 };

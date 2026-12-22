@@ -13,7 +13,7 @@ concurrency:
 
 env:
   NDK_VERSION: 30.0.16248370
-  ABIS: arm64-v8a armeabi-v7a
+  ABIS: arm64-v8a armeabi-v7a x86_64
 
 jobs:
   # Tests and lint need no native binaries, so they run beside the APK build.
@@ -58,7 +58,8 @@ jobs:
           cache: false
 
       # The built daemons, proot and ffmpeg depend only on native/, the NDK and the Go version:
-      # reuse them whole when none of those changed, and skip the NDK and the native build.
+      # reuse them whole when none of those changed. The llama runtime is built fresh below so
+      # the APK's embedded manifest always matches the runtime artifact for this exact commit.
       - name: Cache native binaries
         id: native
         uses: actions/cache@v4
@@ -67,7 +68,6 @@ jobs:
           key: native-out-${{ env.ABIS }}-ndk${{ env.NDK_VERSION }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('native/build.sh', 'native/prepare-go-sources.sh', 'native/versions.env', 'native/build-all.sh', 'native/build-proot.sh', 'native/build-ffmpeg.sh','native/patches/**', 'native/sshd/**', 'native/go-security-deps.txt') }}
 
       - name: Install NDK
-        if: steps.native.outputs.cache-hit != 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
@@ -86,6 +86,15 @@ jobs:
         if: steps.native.outputs.cache-hit != 'true'
         run: native/build-all.sh $ABIS
 
+      # The APK reads this generated manifest and only accepts the runtime archive whose hash
+      # it contains. Build both together for PR installs; the app can then import the matching
+      # archive from the second artifact through its runtime upload control.
+      - name: Install llama build tools
+        run: sudo apt-get install -y ninja-build glslc
+
+      - name: Build on-phone llama.cpp runtime
+        run: native/build-llama.sh arm64-v8a x86_64
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APKs
@@ -95,3 +104,10 @@ jobs:
         with:
           name: homedroid-apks
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homedroid-llama-runtime
+          path: native/out/llama-runtime-*.tar.gz
+          if-no-files-found: error

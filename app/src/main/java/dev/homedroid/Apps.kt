@@ -117,7 +117,13 @@ class Apps(ctx: Context, private val paths: Paths) {
     fun libraryDir(app: AppDef, cfg: Config, alpine: Alpine): File? {
         val path = app.storagePath ?: return null
         return cfg.storageDir(app)?.let(::File)
-            ?: if (app.services.isEmpty()) File(alpine.root, path.trimStart('/')) else File(dataDir(app), "storage")
+            ?: AppLibraryCore.defaultDirectory(
+                hasServices = app.services.isNotEmpty(),
+                sharedLibrary = app.storageShared != null,
+                storagePath = path,
+                alpineRoot = alpine.root,
+                appDataDir = dataDir(app),
+            )
     }
 
     /**

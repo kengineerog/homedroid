@@ -5,11 +5,18 @@ import java.io.ByteArrayOutputStream
 
 /**
  * Pure validation, status evaluation, socket HTTP framing, and payload formatting for
- * authenticated first-run setup of apps with an [AuthSetupSpec] (currently Audiobookshelf).
+ * authenticated first-run setup of apps with an [AuthSetupSpec] (Audiobookshelf and Navidrome).
  * No Android framework dependencies.
  */
 object AppAuthCore {
     const val KIND_AUDIOBOOKSHELF = "audiobookshelf"
+    const val KIND_NAVIDROME = "navidrome"
+
+    fun supportsSetupKind(kind: String): Boolean =
+        kind == KIND_AUDIOBOOKSHELF || kind == KIND_NAVIDROME
+
+    const val NAVIDROME_DB = "navidrome.db"
+    const val NAVIDROME_SETUP_PATH = "/api/v1/auth/setup"
     const val STATE_FILE = ".homedroid-auth-state"
     const val PROMOTE_FILE = ".homedroid-promote-now"
     const val SETUP_DIR = ".setup"
@@ -23,6 +30,7 @@ object AppAuthCore {
     const val ERR_UNEXPECTED = "unexpected_response"
     const val ERR_ALREADY_CONFIGURED = "already_configured"
     const val ERR_REJECTED = "rejected"
+    const val ERR_RATE_LIMITED = "rate_limited"
 
     data class LoginSetupStatus(
         val pending: Boolean,
@@ -59,6 +67,19 @@ object AppAuthCore {
             else -> if (dbHasRootUser() == true) null else LoginSetupStatus(pending = true, localOnly = true)
         }
     }
+
+    /** Navidrome keeps first-admin setup open until its user table contains any account. */
+    fun navidromeStatus(dbExists: Boolean, dbHasUser: () -> Boolean?): LoginSetupStatus? =
+        if (dbExists && dbHasUser() == true) null else LoginSetupStatus(pending = true, localOnly = true)
+
+    /** Exact request body for Navidrome v1's first-admin endpoint. */
+    fun navidromeSetupPayload(username: String, password: String, clientVersion: String): JSONObject =
+        JSONObject()
+            .put("username", username.trim())
+            .put("password", password)
+            .put("client", "Homedroid")
+            .put("clientVersion", clientVersion)
+            .put("name", "Homedroid first-admin setup")
 
     /** Validates dashboard-supplied first-run credentials without echoing secrets back. */
     fun validateCredentials(username: String, password: String, confirmPassword: String?): String? {

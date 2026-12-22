@@ -17,6 +17,12 @@ class LlamaRuntimeTest {
         assertEquals(emptyList<Pair<String, String>>(), LlamaRuntime.parseDevices("Available devices:\n"))
     }
 
+    @Test fun deviceIdsMapToBackendSpecificRuntimeFolders() {
+        assertEquals("vulkan", LlamaBackendsCore.backendForDevice("Vulkan0"))
+        assertEquals("opencl", LlamaBackendsCore.backendForDevice("GPUOpenCL"))
+        assertEquals(null, LlamaBackendsCore.backendForDevice("CUDA0"))
+    }
+
     @Test fun modelsNeedABundleAndAndroid10() {
         assertEquals(LlamaRuntime.UNSUPPORTED_CPU, LlamaRuntime.unsupportedReason(hasBundle = false, sdk = 35))
         assertEquals(LlamaRuntime.UNSUPPORTED_CPU, LlamaRuntime.unsupportedReason(hasBundle = false, sdk = 26))

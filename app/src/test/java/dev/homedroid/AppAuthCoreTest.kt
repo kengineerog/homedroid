@@ -84,6 +84,35 @@ class AppAuthCoreTest {
         )
     }
 
+    @Test fun unknownFirstAdminSetupDriversAreNotTreatedAsConfigured() {
+        assertTrue(AppAuthCore.supportsSetupKind(AppAuthCore.KIND_AUDIOBOOKSHELF))
+        assertTrue(AppAuthCore.supportsSetupKind(AppAuthCore.KIND_NAVIDROME))
+        assertFalse(AppAuthCore.supportsSetupKind("unknown-service"))
+    }
+
+    @Test fun navidromeFirstAdminStatusFailsClosedUntilAUserExists() {
+        val pendingNoDatabase = AppAuthCore.navidromeStatus(dbExists = false) { null }
+        assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), pendingNoDatabase)
+
+        val pendingWithoutUsers = AppAuthCore.navidromeStatus(dbExists = true) { false }
+        assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), pendingWithoutUsers)
+
+        val unreadableDatabase = AppAuthCore.navidromeStatus(dbExists = true) { null }
+        assertEquals(AppAuthCore.LoginSetupStatus(pending = true, localOnly = true), unreadableDatabase)
+
+        assertNull(AppAuthCore.navidromeStatus(dbExists = true) { true })
+    }
+
+    @Test fun navidromeSetupRequestMatchesTheV1ApiContract() {
+        assertEquals("/api/v1/auth/setup", AppAuthCore.NAVIDROME_SETUP_PATH)
+        val payload = AppAuthCore.navidromeSetupPayload("  admin  ", "example-password", "2.0.2")
+        assertEquals("admin", payload.getString("username"))
+        assertEquals("example-password", payload.getString("password"))
+        assertEquals("Homedroid", payload.getString("client"))
+        assertEquals("2.0.2", payload.getString("clientVersion"))
+        assertEquals("Homedroid first-admin setup", payload.getString("name"))
+    }
+
     @Test fun validatesCredentialsAndFormatsPayloads() {
         assertNull(AppAuthCore.validateCredentials("  admin  ", "correct-horse", "correct-horse"))
         assertNull(AppAuthCore.validateCredentials("root", "12345678", null))

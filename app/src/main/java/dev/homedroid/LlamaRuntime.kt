@@ -40,9 +40,27 @@ class LlamaRuntime(context: Context) {
     /** Why models can't run here ([UNSUPPORTED_CPU] or [UNSUPPORTED_ANDROID]), or null when they can. */
     val unsupported: String? get() = unsupportedReason(bundle != null, android.os.Build.VERSION.SDK_INT)
     val supported get() = unsupported == null
-    val installed get() = File(dir, "llama-server").isFile && stamp.isFile
-    /** Installed, but from another app version: it should be replaced. */
-    val outdated get() = installed && bundle != null && stamp.readText().trim() != bundle.optString("sha256")
+    private val expectedHash get() = bundle?.optString("sha256")?.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }
+
+    val installed: Boolean
+        get() {
+            val want = expectedHash ?: return false
+            if (!File(dir, "llama-server").isFile || !stamp.isFile) return false
+            val saved = runCatching { stamp.readText().trim() }.getOrNull() ?: return false
+            if (saved != want) return false
+            val sizes = dir.listFiles()?.associate { file ->
+                file.name to if (file.isFile) file.length() else 0L
+            } ?: return false
+            return LlamaBackendsCore.runtimeFileProblem(sizes) == null
+        }
+
+    /** A runtime from another version can be replaced explicitly. */
+    val outdated: Boolean
+        get() {
+            val want = expectedHash ?: return false
+            val saved = runCatching { stamp.readText().trim() }.getOrNull() ?: return false
+            return saved != want && File(dir, "llama-server").isFile
+        }
 
     // --- install ------------------------------------------------------------------------------
 
@@ -53,14 +71,22 @@ class LlamaRuntime(context: Context) {
         val b = bundle ?: return "This build has no on-phone AI runtime for this phone's CPU"
         val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
         val url = "https://github.com/$REPO/releases/download/v$version/${b.getString("file")}"
+        val expectedBytes = b.optLong("bytes", -1L)
+        if (expectedBytes !in 1..(400L shl 20)) return "This build has an invalid runtime size in its manifest"
         val tmp = File(ctx.cacheDir, "llama-runtime.tar.gz")
         try {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 60_000 }
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 60_000
+            }
             try {
                 if (conn.responseCode != 200) return "Couldn't download the runtime (HTTP ${conn.responseCode}) from $url"
-                val total = conn.contentLengthLong
-                conn.inputStream.use { input -> tmp.outputStream().use { out -> copy(input, out, total) } }
+                if (conn.contentLengthLong > 0 && conn.contentLengthLong != expectedBytes) {
+                    return "The runtime download size doesn't match this build's manifest"
+                }
+                conn.inputStream.use { input -> tmp.outputStream().use { out -> copy(input, out, expectedBytes) } }
             } finally { conn.disconnect() }
+            if (tmp.length() != expectedBytes) return "The runtime download was incomplete"
             return install(tmp)
         } catch (e: IOException) {
             return "Couldn't download the runtime: ${e.message}"
@@ -83,6 +109,7 @@ class LlamaRuntime(context: Context) {
         while (true) {
             val n = input.read(buf)
             if (n < 0) break
+            if (total > 0 && done + n > total) throw IOException("Runtime download exceeds the manifest size")
             out.write(buf, 0, n)
             done += n
             progress = done to total
@@ -97,18 +124,54 @@ class LlamaRuntime(context: Context) {
             md.digest().joinToString("") { "%02x".format(it) }
         }
         if (got != want) return "That runtime doesn't belong to this version of Homedroid (checksum mismatch)"
-        val next = File(dir.parentFile, "runtime.new")
-        next.deleteRecursively()
-        GZIPInputStream(tgz.inputStream().buffered(), 1 shl 16).use { Tar(next).extract(it) }
-        if (!File(next, "llama-server").isFile) { next.deleteRecursively(); return "The runtime archive has no llama-server" }
-        File(next, ".sha256").writeText(want)
-        val old = File(dir.parentFile, "runtime.old")
-        old.deleteRecursively()
-        if (dir.exists() && !dir.renameTo(old)) return "Couldn't replace the old runtime"
-        if (!next.renameTo(dir)) return "Couldn't install the runtime"
+        val parent = dir.parentFile ?: return "The runtime directory has no parent"
+        if (!parent.exists() && !parent.mkdirs()) return "Couldn't create the runtime directory"
+        val next = File(parent, "runtime.new")
+        if (next.exists() && !next.deleteRecursively()) return "Couldn't clear the temporary runtime directory"
+        try {
+            GZIPInputStream(tgz.inputStream().buffered(), 1 shl 16).use { Tar(next).extract(it) }
+        } catch (e: Exception) {
+            next.deleteRecursively()
+            return "Couldn't unpack the llama.cpp runtime: " + (e.message ?: e.javaClass.simpleName)
+        }
+        val sizes = next.listFiles()?.associate { file ->
+            file.name to if (file.isFile) file.length() else 0L
+        } ?: emptyMap()
+        val bundleProblem = LlamaBackendsCore.runtimeFileProblem(sizes)
+        if (bundleProblem != null) {
+            next.deleteRecursively()
+            return bundleProblem
+        }
+        try {
+            File(next, ".sha256").writeText(want)
+        } catch (e: IOException) {
+            next.deleteRecursively()
+            return "Couldn't write the runtime checksum: " + e.message
+        }
+
+        val old = File(parent, "runtime.old")
+        if (old.exists() && !old.deleteRecursively()) {
+            next.deleteRecursively()
+            return "Couldn't clear the previous runtime backup"
+        }
+        val hadOld = dir.exists()
+        if (hadOld && !dir.renameTo(old)) {
+            next.deleteRecursively()
+            return "Couldn't move the old runtime out of the way"
+        }
+        if (!next.renameTo(dir)) {
+            val restored = !hadOld || old.renameTo(dir)
+            next.deleteRecursively()
+            return if (restored) {
+                "Couldn't install the runtime; the previous runtime was restored"
+            } else {
+                "Couldn't install the runtime or restore the previous copy; it remains at " + old.path
+            }
+        }
         old.deleteRecursively()
         devices = null
-        prefs.edit().remove("devices").apply()
+        benchmark = null
+        prefs.edit().remove("devices").remove("benchmark").apply()
         return null
     }
 
@@ -116,27 +179,48 @@ class LlamaRuntime(context: Context) {
 
     // --- running ----------------------------------------------------------------------------
 
-    /** argv that runs [program] from the runtime through the system linker; see [argv]. */
-    fun command(program: String, args: List<String>) = argv(abi, dir, program, args)
+    /** argv that runs [program] from an isolated runtime folder through the system linker. */
+    fun command(program: String, args: List<String>, runDir: File = dir) =
+        argv(abi, runDir, program, args)
 
-    /**
-     * The working directory of a run that must not touch the GPU: ggml loads every backend it
-     * finds in the working directory at startup (see [LlamaBackendsCore]), and the Vulkan one
-     * aborts on old drivers. This folder links only the CPU backends; the shared libraries
-     * still come from [dir] through LD_LIBRARY_PATH. Rebuilt each time, it's a few symlinks.
-     */
-    /**
-     * Falls back to [dir] when the runtime has no separate CPU backend files (a build with the CPU
-     * backend linked in), so a CPU run never starts in a folder with no backend at all.
-     */
+    /** A CPU-only runtime folder that cannot load either GPU backend. */
     fun cpuDir(): File {
-        if (LlamaBackendsCore.cpuBackendFiles(dir.list().orEmpty().toList()).isEmpty()) return dir
+        val names = dir.list().orEmpty().toList()
+        if (LlamaBackendsCore.cpuBackendFiles(names).isEmpty()) {
+            throw IOException("The installed llama.cpp runtime has no CPU backend")
+        }
         return File(dir, LlamaBackendsCore.CPU_DIR).also { LlamaBackendsCore.syncCpuDir(dir, it) }
     }
 
+    /** One GPU backend per folder, so a failing Vulkan driver cannot prevent OpenCL discovery. */
+    private fun backendDir(backend: String): File {
+        val names = dir.list().orEmpty().toList()
+        if (LlamaBackendsCore.gpuBackendFiles(names, backend).isEmpty()) {
+            throw IOException("The installed llama.cpp runtime has no $backend backend")
+        }
+        val folder = when (backend) {
+            "vulkan" -> LlamaBackendsCore.VULKAN_DIR
+            "opencl" -> LlamaBackendsCore.OPENCL_DIR
+            else -> throw IllegalArgumentException("Unknown llama.cpp backend: $backend")
+        }
+        return File(dir, folder).also { LlamaBackendsCore.syncBackendDir(dir, it, backend) }
+    }
+
     /** Runs a runtime program to completion; returns its exit code and output. */
-    fun run(program: String, args: List<String>, timeoutSeconds: Long = 600, cpuOnly: Boolean = false): Pair<Int, String> {
-        val p = ProcessBuilder(command(program, args)).directory(if (cpuOnly) cpuDir() else dir).redirectErrorStream(true).start()
+    fun run(
+        program: String,
+        args: List<String>,
+        timeoutSeconds: Long = 600,
+        cpuOnly: Boolean = false,
+        backend: String? = null,
+    ): Pair<Int, String> {
+        require(!(cpuOnly && backend != null))
+        val runDir = when {
+            cpuOnly -> cpuDir()
+            backend != null -> backendDir(backend)
+            else -> dir
+        }
+        val p = ProcessBuilder(command(program, args, runDir)).directory(runDir).redirectErrorStream(true).start()
         p.outputStream.close()
         val out = StringBuilder()
         val reader = ProcessOutputCore.reader("llama-run-out", p.inputStream) { synchronized(out) { if (out.length < 200_000) out.append(it).append('\n') } }
@@ -170,21 +254,28 @@ class LlamaRuntime(context: Context) {
     }
 
     /**
-     * Asks the runtime which GPUs it finds (a few seconds) and remembers the answer. Blocking:
-     * call it from a job (install, benchmark), never while building a Spec. Listing loads every
-     * backend, which can abort on a phone with an old GPU driver; that is "no GPU", not an error.
+     * Probes Vulkan and OpenCL in separate runtime folders. A driver failure in one backend must
+     * not hide a working backend in the same process (notably OpenCL on older Adreno phones).
+     * Blocking: call it from a job, never while building a Spec.
      */
     fun refreshDevices(): List<Pair<String, String>> {
         if (!installed) return emptyList()
         val key = stamp.readText().trim()
-        val found = try {
-            val (rc, out) = run("llama-server", listOf("--list-devices"), 60)
-            if (rc != 0) emptyList() else parseDevices(out)
-        } catch (_: Exception) { emptyList() }
-        devices = found
+        val found = mutableListOf<Pair<String, String>>()
+        for (backend in listOf("vulkan", "opencl")) {
+            if (LlamaBackendsCore.gpuBackendFiles(dir.list().orEmpty().toList(), backend).isEmpty()) continue
+            try {
+                val (exitCode, out) = run("llama-server", listOf("--list-devices"), 60, backend = backend)
+                if (exitCode == 0) found += parseDevices(out)
+            } catch (_: Exception) {
+                // A backend can fail independently; continue probing the other one.
+            }
+        }
+        val unique = found.distinctBy { it.first }
+        devices = unique
         prefs.edit().putString("devices", JSONObject().put("runtime", key)
-            .put("list", JSONArray().apply { found.forEach { put(JSONArray().put(it.first).put(it.second)) } }).toString()).apply()
-        return found
+            .put("list", JSONArray().apply { unique.forEach { put(JSONArray().put(it.first).put(it.second)) } }).toString()).apply()
+        return unique
     }
 
     /** Where the model runs: "cpu", "gpu" or "auto" (the benchmark's winner, else the CPU). */
@@ -213,22 +304,43 @@ class LlamaRuntime(context: Context) {
         return when (device) { "cpu" -> cpu; "gpu" -> gpu ?: cpu; else -> listOfNotNull(cpu, gpu).maxOrNull() }
     }
 
-    /** llama-server's device flags for the current choice. */
-    fun deviceArgs(): List<String> = deviceChoice().first
+    /** Selects device flags and the matching runtime folder from one consistent snapshot. */
+    fun serverLaunch(): Pair<List<String>, File> {
+        val choice = deviceChoice()
+        val runDir = when {
+            choice.cpuOnly -> cpuDir()
+            choice.backend != null -> backendDir(choice.backend)
+            else -> dir
+        }
+        return choice.args to runDir
+    }
 
-    /** The working directory llama-server starts in: [dir], or only the CPU backends when it runs on the CPU. */
-    fun serverDir(): File = if (deviceChoice().second) cpuDir() else dir
+    fun deviceArgs(): List<String> = serverLaunch().first
 
-    /** The device flags, and whether the run must be kept away from the GPU backends. */
-    private fun deviceChoice(): Pair<List<String>, Boolean> {
-        // Both callers (deviceArgs, serverDir) read the same cached answers, so they agree.
+    fun serverDir(): File = serverLaunch().second
+
+    private data class DeviceChoice(
+        val args: List<String>,
+        val cpuOnly: Boolean,
+        val backend: String? = null,
+    )
+
+    private fun deviceChoice(): DeviceChoice {
         val useGpu = when (device) {
             "gpu" -> true
             "cpu" -> false
-            else -> benchmark?.let { b -> (b.optJSONObject("gpu")?.optDouble("tg") ?: 0.0) > (b.optJSONObject("cpu")?.optDouble("tg") ?: 0.0) } ?: false
+            else -> benchmark?.let { b ->
+                (b.optJSONObject("gpu")?.optDouble("tg") ?: 0.0) >
+                    (b.optJSONObject("cpu")?.optDouble("tg") ?: 0.0)
+            } ?: false
         }
         val g = if (useGpu) gpu() else null
-        return if (g != null) listOf("--device", g, "-ngl", "999") to false else listOf("--device", "none", "-ngl", "0") to true
+        if (g != null) {
+            val backend = LlamaBackendsCore.backendForDevice(g)
+                ?: throw IllegalStateException("Unsupported llama.cpp GPU backend: $g")
+            return DeviceChoice(LlamaBackendsCore.gpuDeviceArgs(g), cpuOnly = false, backend = backend)
+        }
+        return DeviceChoice(listOf("--device", "none", "-ngl", "0"), cpuOnly = true)
     }
 
     /**
@@ -237,9 +349,15 @@ class LlamaRuntime(context: Context) {
      */
     fun bench(model: File, log: (String) -> Unit): JSONObject {
         val result = JSONObject().put("model", model.name).put("bytes", model.length()).put("at", System.currentTimeMillis())
-        fun one(label: String, args: List<String>, cpuOnly: Boolean = false): JSONObject? {
+        fun one(label: String, args: List<String>, cpuOnly: Boolean = false, backend: String? = null): JSONObject? {
             log("Benchmarking on $label…")
-            val (rc, out) = run("llama-bench", listOf("-m", model.absolutePath, "-p", "128", "-n", "48", "-r", "2", "-o", "json") + args, 900, cpuOnly)
+            val (rc, out) = run(
+                "llama-bench",
+                listOf("-m", model.absolutePath, "-p", "128", "-n", "48", "-r", "2", "-o", "json") + args,
+                900,
+                cpuOnly,
+                backend,
+            )
             if (rc != 0) {
                 // The cause is rarely on the last line (backend loading is logged after it).
                 log("  $label failed (exit $rc):")
@@ -260,7 +378,12 @@ class LlamaRuntime(context: Context) {
         var best: JSONObject? = null
         val gpus = refreshDevices()
         for ((id, name) in gpus) {
-            val r = one("$name ($id)", listOf("-ngl", "999", "-dev", id))
+            val backend = LlamaBackendsCore.backendForDevice(id)
+            if (backend == null) {
+                log("  Skipping $name ($id): unknown backend")
+                continue
+            }
+            val r = one("$name ($id)", LlamaBackendsCore.gpuBenchmarkArgs(id), backend = backend)
             if (r == null) {
                 // Old GPU drivers can crash llama.cpp (a Mali-G72 does): never run the model there.
                 result.put("failed", (result.optJSONArray("failed") ?: JSONArray()).put(JSONObject().put("device", id).put("name", name)))
@@ -279,8 +402,8 @@ class LlamaRuntime(context: Context) {
         private const val REPO = "sudiptacmd/homedroid"
 
         /**
-         * argv that runs [program] from [dir] through the system linker, with the runtime's
-         * libraries first, then the vendor's (OpenCL lives there on Qualcomm phones).
+         * argv that runs [program] from [dir] through the system linker, with the selected runtime
+         * folder first, then the vendor's (OpenCL lives there on Qualcomm phones).
          *
          * LD_LIBRARY_PATH is set by env(1) right before the linker, never on the process
          * Homedroid starts: the Supervisor starts every daemon through /system/bin/setsid, and a

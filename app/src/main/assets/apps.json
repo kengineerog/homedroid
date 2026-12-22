@@ -49,6 +49,63 @@
     }
   },
   {
+    "id": "navidrome",
+    "name": "Navidrome",
+    "description": "A lightweight music server for your collection. Streams to browsers and Subsonic-compatible music apps. Shares the Media library with Jellyfin and qBittorrent. The first user created becomes the administrator, so complete setup yourself before sharing the server with anyone else.",
+    "setupNotice": true,
+    "authSetup": {
+      "kind": "navidrome",
+      "dataDir": "data"
+    },
+    "port": 4533,
+    "openable": false,
+    "size": "≈ 90 MB",
+    "arches": [
+      "arm64",
+      "amd64"
+    ],
+    "images": {
+      "server": "navidrome/navidrome:0.65.0"
+    },
+    "install": "true",
+    "uninstall": "true",
+    "data": [],
+    "run": [],
+    "env": {},
+    "services": [
+      {
+        "name": "server",
+        "image": "server",
+        "env": {
+          "ND_PORT": "4533",
+          "ND_ADDRESS": "127.0.0.1",
+          "ND_DATAFOLDER": "/data",
+          "ND_MUSICFOLDER": "/music",
+          "ND_LOGLEVEL": "info",
+          "ND_SCANSCHEDULE": "1h"
+        },
+        "binds": [
+          [
+            "@data/data",
+            "/data"
+          ],
+          [
+            "@storage",
+            "/music"
+          ]
+        ]
+      }
+    ],
+    "storage": {
+      "path": "/media",
+      "label": "Media library",
+      "shared": "Media"
+    },
+    "update": {
+      "kind": "oci"
+    }
+  },
+  {
     "id": "audiobookshelf",
     "name": "Audiobookshelf",
     "description": "Stream audiobooks and podcasts and sync your listening progress across devices.",
@@ -114,6 +171,103 @@
     }
   },
   {
+    "id": "immich",
+    "name": "Immich",
+    "description": "Photo and video backup with the Immich phone apps. Face and object recognition are off: too heavy for phones.",
+    "port": 2283,
+    "setupNotice": true,
+    "size": "≈ 1.6 GB",
+    "arches": [
+      "arm64",
+      "amd64"
+    ],
+    "images": {
+      "server": "ghcr.io/immich-app/immich-server:v3.2.4",
+      "postgres": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+    },
+    "install": "apk add --no-cache valkey && case \"$(valkey-server --version)\" in *v=[0-8].*) ;; *) apk add --no-cache valkey-lua ;; esac",
+    "uninstall": "true",
+    "data": [],
+    "run": [],
+    "services": [
+      {
+        "name": "postgres",
+        "image": "postgres",
+        "sysvipc": true,
+        "env": {
+          "POSTGRES_USER": "postgres",
+          "POSTGRES_PASSWORD": "{{secret}}",
+          "POSTGRES_DB": "immich",
+          "POSTGRES_INITDB_ARGS": "--data-checksums --auth-host=scram-sha-256",
+          "DB_STORAGE_TYPE": "SSD"
+        },
+        "run": [
+          "/bin/sh",
+          "-ec",
+          "# initdb's default pg_hba.conf trusts every connection over 127.0.0.1 and ::1, and loopback is\n# not a trust boundary. New data folders get scram-sha-256 from POSTGRES_INITDB_ARGS; this tightens\n# the ones created before that, in place and only where a loopback line still says trust. md5 here,\n# not scram-sha-256: it accepts a password stored either way (and uses SCRAM when it is stored as\n# SCRAM), so an older database whose password hash is MD5 keeps working. The password is the one\n# the server already connects with.\nh=\"${PGDATA:-/var/lib/postgresql/data}/pg_hba.conf\"\nif [ -f \"$h\" ] && grep -Eq '^host[[:space:]].*(127[.]0[.]0[.]1/32|::1/128)[[:space:]]+trust' \"$h\"; then\n  sed -E 's,^(host[[:space:]].*(127[.]0[.]0[.]1/32|::1/128)[[:space:]]+)trust,\\1md5,' \"$h\" > \"$h.homedroid\" &&\n    cat \"$h.homedroid\" > \"$h\"\n  rm -f \"$h.homedroid\"\n  echo 'Homedroid: pg_hba.conf now requires a password on loopback'\nfi\nexec /usr/local/bin/immich-docker-entrypoint.sh \"$@\"",
+          "sh",
+          "postgres",
+          "-c",
+          "config_file=/etc/postgresql/postgresql.conf"
+        ],
+        "args": [
+          "-c",
+          "listen_addresses=127.0.0.1",
+          "-c",
+          "dynamic_shared_memory_type=mmap",
+          "-c",
+          "shared_preload_libraries=vchord.so"
+        ],
+        "binds": [
+          [
+            "@data/postgres",
+            "/var/lib/postgresql/data"
+          ]
+        ]
+      },
+      {
+        "name": "valkey",
+        "env": {
+          "VALKEY_PASSWORD": "{{secret}}"
+        },
+        "run": [
+          "/bin/sh",
+          "-ec",
+          "umask 077\nmkdir -p /var/lib/valkey\n# Loopback is not a trust boundary: the job queue needs the app's generated password (private file, not argv).\nprintf 'requirepass %s\\n' \"$VALKEY_PASSWORD\" > /var/lib/valkey/valkey.conf\n# Valkey 9 (Alpine 3.25) ships Lua as the separate valkey-lua module; without it EVAL fails\n# (\"Could not find scripting engine 'lua'\"). Load it when installed; Valkey 8 has Lua built in.\nm=/usr/lib/valkey/modules/lua.so\nif [ -f \"$m\" ]; then\n  printf 'loadmodule %s\\n' \"$m\" >> /var/lib/valkey/valkey.conf\nelse\n  case \"$(valkey-server --version 2>/dev/null)\" in\n    *v=[0-8].*) ;;\n    *) echo 'Homedroid: valkey-lua is not installed, Lua scripts (EVAL) will fail; update or reinstall this module' ;;\n  esac\nfi\nif valkey-server --check-system 2>/dev/null | grep -Eq '^\\[madvise-free-fork-bug\\]\\.\\.\\.(WARNING:|skipped)$'; then\n  exec valkey-server /var/lib/valkey/valkey.conf --bind 127.0.0.1 --port 6379 --dir /var/lib/valkey --save '' --appendonly no --shutdown-on-sigterm save --ignore-warnings ARM64-COW-BUG\nfi\nexec valkey-server /var/lib/valkey/valkey.conf --bind 127.0.0.1 --port 6379 --dir /var/lib/valkey --save '60 1'"
+        ]
+      },
+      {
+        "name": "server",
+        "image": "server",
+        "env": {
+          "DB_HOSTNAME": "127.0.0.1",
+          "DB_USERNAME": "postgres",
+          "DB_PASSWORD": "{{secret}}",
+          "DB_DATABASE_NAME": "immich",
+          "REDIS_HOSTNAME": "127.0.0.1",
+          "REDIS_PASSWORD": "{{secret}}",
+          "IMMICH_PORT": "2283"
+        },
+        "binds": [
+          [
+            "@storage",
+            "/data"
+          ]
+        ],
+        "run": [
+          "/usr/src/app/server/bin/start.sh"
+        ]
+      }
+    ],
+    "storage": {
+      "path": "/data",
+      "label": "Photo library"
+    },
+    "update": {
+      "kind": "oci"
+    }
+  },
+  {
     "id": "qbittorrent",
     "name": "qBittorrent",
     "description": "Torrent client. Downloads go to the media library's Downloads folder, in order (stream while downloading), and keep seeding. Add from SSH: torrent 'magnet:?…'",
@@ -137,7 +291,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/qbittorrent/.homedroid-webui"}
+        "password": {
+          "file": "/var/lib/qbittorrent/.homedroid-webui"
+        }
       },
       "text": "Web UI login: admin / {password} (also used by the torrent command, Radarr, Sonarr and Prowlarr; if you change it in Tools → Options → Web UI, update those too)"
     },
@@ -171,7 +327,10 @@
     },
     "notice": {
       "fields": {
-        "secret": {"file": "/var/lib/aria2/aria2.conf", "pattern": "^rpc-secret=(\\S+)$"}
+        "secret": {
+          "file": "/var/lib/aria2/aria2.conf",
+          "pattern": "^rpc-secret=(\\S+)$"
+        }
       },
       "text": "RPC on this phone only, port 6800, path /jsonrpc, secret {secret} (Radarr, Sonarr and Prowlarr are connected for you)"
     },
@@ -181,6 +340,60 @@
         "aria2"
       ]
     }
+  },
+  {
+    "id": "jdownloader",
+    "name": "JDownloader 2",
+    "description": "Headless download manager. Manage it at my.jdownloader.org. After the first start, open Homedroid's admin Terminal and edit /mnt/homedroid/appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json with vi. Fill its email and password fields, save, then restart this module. Downloads are kept in its Downloads folder.",
+    "port": 3129,
+    "size": "≈ 120 MB",
+    "arches": [
+      "arm64",
+      "amd64"
+    ],
+    "images": {
+      "server": "antlafarge/jdownloader@sha256:156fb3ed352c279e2f5e31c18e10ff4ce51b9cc5dda9d6971d37eb4d9f679a0b"
+    },
+    "install": "true",
+    "uninstall": "true",
+    "data": [],
+    "run": [],
+    "env": {},
+    "services": [
+      {
+        "name": "server",
+        "image": "server",
+        "env": {
+          "JD_EMAIL": "",
+          "JD_PASSWORD": "",
+          "JD_DEVICENAME": "Homedroid-JDownloader",
+          "JAVA_OPTIONS": "-Xms128m -Xmx512m",
+          "LOG_FILE": "/jdownloader/logs/jd.docker.log"
+        },
+        "binds": [
+          [
+            "@data/config",
+            "/jdownloader/cfg"
+          ],
+          [
+            "@data/logs",
+            "/jdownloader/logs"
+          ],
+          [
+            "@storage",
+            "/jdownloader/downloads"
+          ]
+        ]
+      }
+    ],
+    "storage": {
+      "path": "/downloads",
+      "label": "Downloads"
+    },
+    "update": {
+      "kind": "oci"
+    },
+    "openable": false
   },
   {
     "id": "prowlarr",
@@ -371,7 +584,9 @@
     "name": "Home Assistant",
     "description": "Home automation hub. Network and cloud integrations work; USB radios and Bluetooth need root.",
     "port": 8123,
-    "after": ["mosquitto"],
+    "after": [
+      "mosquitto"
+    ],
     "setupNotice": true,
     "size": "≈ 900 MB",
     "arches": [
@@ -406,109 +621,26 @@
     "port": 18830,
     "size": "≈ 15 MB",
     "openable": false,
-    "connection": { "username": "homedroid", "passwordFile": "/var/lib/homedroid-mosquitto/default-password" },
+    "connection": {
+      "username": "homedroid",
+      "passwordFile": "/var/lib/homedroid-mosquitto/default-password"
+    },
     "install": "apk add --no-cache mosquitto mosquitto-clients\numask 077\ndata=/var/lib/homedroid-mosquitto\nmkdir -p \"$data\"\nif [ ! -s \"$data/passwords\" ]; then\n  if [ ! -s \"$data/default-password\" ]; then\n    password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')\n    [ \"${#password}\" -eq 32 ]\n    printf '%s\\n' \"$password\" > \"$data/default-password.tmp\"\n    mv -f \"$data/default-password.tmp\" \"$data/default-password\"\n  fi\n  mosquitto_passwd -b -c \"$data/passwords.tmp\" homedroid \"$(cat \"$data/default-password\")\"\n  mv -f \"$data/passwords.tmp\" \"$data/passwords\"\nfi\nif [ ! -e \"$data/mosquitto.conf\" ]; then\n  cat > \"$data/mosquitto.conf.tmp\" <<'CONF'\n# proot already confines this service to Homedroid's unprivileged Android UID.\nuser root\nlistener 18830 0.0.0.0\nallow_anonymous false\npassword_file /var/lib/homedroid-mosquitto/passwords\npersistence true\npersistence_location /var/lib/homedroid-mosquitto/\nlog_dest stderr\nCONF\n  mv -f \"$data/mosquitto.conf.tmp\" \"$data/mosquitto.conf\"\nfi",
     "uninstall": "apk del mosquitto mosquitto-clients",
-    "data": ["/var/lib/homedroid-mosquitto"],
-    "run": ["/usr/sbin/mosquitto", "-c", "/var/lib/homedroid-mosquitto/mosquitto.conf"],
-    "update": { "kind": "apk", "packages": ["mosquitto", "mosquitto-clients"] }
-  },
-  {
-    "id": "immich",
-    "name": "Immich",
-    "description": "Photo and video backup with the Immich phone apps. Face and object recognition are off: too heavy for phones.",
-    "port": 2283,
-    "setupNotice": true,
-    "size": "≈ 1.6 GB",
-    "arches": [
-      "arm64",
-      "amd64"
+    "data": [
+      "/var/lib/homedroid-mosquitto"
     ],
-    "images": {
-      "server": "ghcr.io/immich-app/immich-server:v3.2.4",
-      "postgres": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
-    },
-    "install": "apk add --no-cache valkey && case \"$(valkey-server --version)\" in *v=[0-8].*) ;; *) apk add --no-cache valkey-lua ;; esac",
-    "uninstall": "true",
-    "data": [],
-    "run": [],
-    "services": [
-      {
-        "name": "postgres",
-        "image": "postgres",
-        "sysvipc": true,
-        "env": {
-          "POSTGRES_USER": "postgres",
-          "POSTGRES_PASSWORD": "{{secret}}",
-          "POSTGRES_DB": "immich",
-          "POSTGRES_INITDB_ARGS": "--data-checksums --auth-host=scram-sha-256",
-          "DB_STORAGE_TYPE": "SSD"
-        },
-        "run": [
-          "/bin/sh",
-          "-ec",
-          "# initdb's default pg_hba.conf trusts every connection over 127.0.0.1 and ::1, and loopback is\n# not a trust boundary. New data folders get scram-sha-256 from POSTGRES_INITDB_ARGS; this tightens\n# the ones created before that, in place and only where a loopback line still says trust. md5 here,\n# not scram-sha-256: it accepts a password stored either way (and uses SCRAM when it is stored as\n# SCRAM), so an older database whose password hash is MD5 keeps working. The password is the one\n# the server already connects with.\nh=\"${PGDATA:-/var/lib/postgresql/data}/pg_hba.conf\"\nif [ -f \"$h\" ] && grep -Eq '^host[[:space:]].*(127[.]0[.]0[.]1/32|::1/128)[[:space:]]+trust' \"$h\"; then\n  sed -E 's,^(host[[:space:]].*(127[.]0[.]0[.]1/32|::1/128)[[:space:]]+)trust,\\1md5,' \"$h\" > \"$h.homedroid\" &&\n    cat \"$h.homedroid\" > \"$h\"\n  rm -f \"$h.homedroid\"\n  echo 'Homedroid: pg_hba.conf now requires a password on loopback'\nfi\nexec /usr/local/bin/immich-docker-entrypoint.sh \"$@\"",
-          "sh",
-          "postgres",
-          "-c",
-          "config_file=/etc/postgresql/postgresql.conf"
-        ],
-        "args": [
-          "-c",
-          "listen_addresses=127.0.0.1",
-          "-c",
-          "dynamic_shared_memory_type=mmap",
-          "-c",
-          "shared_preload_libraries=vchord.so"
-        ],
-        "binds": [
-          [
-            "@data/postgres",
-            "/var/lib/postgresql/data"
-          ]
-        ]
-      },
-      {
-        "name": "valkey",
-        "env": {
-          "VALKEY_PASSWORD": "{{secret}}"
-        },
-        "run": [
-          "/bin/sh",
-          "-ec",
-          "umask 077\nmkdir -p /var/lib/valkey\n# Loopback is not a trust boundary: the job queue needs the app's generated password (private file, not argv).\nprintf 'requirepass %s\\n' \"$VALKEY_PASSWORD\" > /var/lib/valkey/valkey.conf\n# Valkey 9 (Alpine 3.25) ships Lua as the separate valkey-lua module; without it EVAL fails\n# (\"Could not find scripting engine 'lua'\"). Load it when installed; Valkey 8 has Lua built in.\nm=/usr/lib/valkey/modules/lua.so\nif [ -f \"$m\" ]; then\n  printf 'loadmodule %s\\n' \"$m\" >> /var/lib/valkey/valkey.conf\nelse\n  case \"$(valkey-server --version 2>/dev/null)\" in\n    *v=[0-8].*) ;;\n    *) echo 'Homedroid: valkey-lua is not installed, Lua scripts (EVAL) will fail; update or reinstall this module' ;;\n  esac\nfi\nif valkey-server --check-system 2>/dev/null | grep -Eq '^\\[madvise-free-fork-bug\\]\\.\\.\\.(WARNING:|skipped)$'; then\n  exec valkey-server /var/lib/valkey/valkey.conf --bind 127.0.0.1 --port 6379 --dir /var/lib/valkey --save '' --appendonly no --shutdown-on-sigterm save --ignore-warnings ARM64-COW-BUG\nfi\nexec valkey-server /var/lib/valkey/valkey.conf --bind 127.0.0.1 --port 6379 --dir /var/lib/valkey --save '60 1'"
-        ]
-      },
-      {
-        "name": "server",
-        "image": "server",
-        "env": {
-          "DB_HOSTNAME": "127.0.0.1",
-          "DB_USERNAME": "postgres",
-          "DB_PASSWORD": "{{secret}}",
-          "DB_DATABASE_NAME": "immich",
-          "REDIS_HOSTNAME": "127.0.0.1",
-          "REDIS_PASSWORD": "{{secret}}",
-          "IMMICH_MACHINE_LEARNING_ENABLED": "false",
-          "IMMICH_PORT": "2283"
-        },
-        "binds": [
-          [
-            "@storage",
-            "/data"
-          ]
-        ],
-        "run": [
-          "/usr/src/app/server/bin/start.sh"
-        ]
-      }
+    "run": [
+      "/usr/sbin/mosquitto",
+      "-c",
+      "/var/lib/homedroid-mosquitto/mosquitto.conf"
     ],
-    "storage": {
-      "path": "/data",
-      "label": "Photo library"
-    },
     "update": {
-      "kind": "oci"
+      "kind": "apk",
+      "packages": [
+        "mosquitto",
+        "mosquitto-clients"
+      ]
     }
   },
   {
@@ -530,7 +662,9 @@
     "env": {},
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/adguardhome/.initial-password"}
+        "password": {
+          "file": "/var/lib/adguardhome/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · DNS on port 1053; open the setup guide to point your devices at it"
     },
@@ -562,8 +696,12 @@
     },
     "notice": {
       "fields": {
-        "user": {"file": "/var/lib/stalwart/admin-user"},
-        "password": {"file": "/var/lib/stalwart/admin-password"}
+        "user": {
+          "file": "/var/lib/stalwart/admin-user"
+        },
+        "password": {
+          "file": "/var/lib/stalwart/admin-password"
+        }
       },
       "text": "Web admin login: {user} / {password} · open Mail in the dashboard for DNS records and mail app settings"
     },
@@ -598,7 +736,9 @@
     },
     "notice": {
       "fields": {
-        "password": {"file": "/var/lib/syncthing/.initial-password"}
+        "password": {
+          "file": "/var/lib/syncthing/.initial-password"
+        }
       },
       "text": "Web UI login: admin / {password} · show this phone's device ID under Actions → Show ID to pair your other devices"
     },
