@@ -585,8 +585,11 @@ class Ai(context: Context) {
                 // The model's own chat template, which the MCP agent's tool calls need.
                 "--jinja",
             ) + llama.deviceArgs()
+            val runDir = llama.serverDir()
+            // The executable and shared libraries come from the same isolated backend folder.
+            // This keeps an unsupported Vulkan driver from blocking a working OpenCL backend.
             // The key goes through the environment so it doesn't show up in the process list.
-            return Spec(SERVICE, llama.command("llama-server", args), mapOf("LLAMA_API_KEY" to c.localKey), llama.serverDir())
+            return Spec(SERVICE, llama.command("llama-server", args, runDir), mapOf("LLAMA_API_KEY" to c.localKey), runDir)
         }
     }
 }
