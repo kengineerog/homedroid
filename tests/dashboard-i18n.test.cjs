@@ -87,7 +87,7 @@ test('page titles, navigation and section blurbs in the static markup all have r
   // Technical names and placeholders that stay as they are.
   const keep = new Set(['Homedroid', 'MCP', 'Tailscale', 'IPCam', 'Direct Share', 'Wake on LAN', 'Alpine', 'Shell', 'Ping', 'Whois', 'CPU', 'GPU', 'Hex']);
   const real = missing.filter(s => !keep.has(s) && !/^[\w.:/@-]+$/.test(s));
-  assert.ok(real.length < 40, `static copy without a row (${real.length}): ${real.slice(0, 25).join(' | ')}`);
+  assert.deepEqual(real, [], `static copy without a translation row: ${real.join(' | ')}`);
 });
 
 // A tiny DOM: just what i18nTree needs for plain text and attribute translation.
