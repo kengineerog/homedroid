@@ -32,12 +32,30 @@ object LlamaBackendsCore {
             if ("llama-server" !in present) add("llama-server")
             if ("llama-bench" !in present) add("llama-bench")
             if ("libc++_shared.so" !in present) add("libc++_shared.so")
+            if ("libggml-base.so" !in present) add("libggml-base.so")
+            if ("libggml.so" !in present) add("libggml.so")
+            if ("libllama.so" !in present) add("libllama.so")
             if (cpuBackendFiles(names).isEmpty()) add("CPU backend")
             if (gpuBackendFiles(names, "vulkan").isEmpty()) add("Vulkan backend")
             if (gpuBackendFiles(names, "opencl").isEmpty()) add("OpenCL backend")
         }
         return missing.takeIf { it.isNotEmpty() }?.joinToString(
             prefix = "Runtime archive is incomplete; missing ",
+            separator = ", ",
+        )
+    }
+
+    /** File sizes catch truncated or zero-byte entries that a name-only archive check misses. */
+    fun runtimeFileProblem(fileSizes: Map<String, Long>): String? {
+        runtimeBundleProblem(fileSizes.keys.toList())?.let { return it }
+        val names = fileSizes.keys.toList()
+        val required = listOf(
+            "llama-server", "llama-bench", "libc++_shared.so",
+            "libggml-base.so", "libggml.so", "libllama.so",
+        ) + cpuBackendFiles(names) + gpuBackendFiles(names, "vulkan") + gpuBackendFiles(names, "opencl")
+        val empty = required.distinct().filter { (fileSizes[it] ?: 0L) <= 0L }
+        return empty.takeIf { it.isNotEmpty() }?.joinToString(
+            prefix = "Runtime archive contains empty files: ",
             separator = ", ",
         )
     }
