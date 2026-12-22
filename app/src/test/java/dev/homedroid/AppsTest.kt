@@ -297,7 +297,7 @@ class AppsTest {
         assertFalse(jdownloader.openable)
         assertEquals(listOf("arm64", "amd64"), jdownloader.arches)
         assertEquals("oci", jdownloader.update.kind)
-        assertEquals("antlafarge/jdownloader:alpine-openjdk21", jdownloader.images.getValue("server"))
+        assertEquals("antlafarge/jdownloader@sha256:156fb3ed352c279e2f5e31c18e10ff4ce51b9cc5dda9d6971d37eb4d9f679a0b", jdownloader.images.getValue("server"))
         assertEquals("/downloads", jdownloader.storagePath)
         val jd = jdownloader.services.single()
         assertEquals(null, jd.run)
