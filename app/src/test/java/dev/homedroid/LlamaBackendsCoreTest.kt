@@ -119,9 +119,25 @@ class LlamaBackendsCoreTest {
         )
     }
 
+    @Test fun llamaBenchUsesIntegerGpuLayerAndSupportedFitFlags() {
+        assertEquals(
+            listOf("-ngl", "999", "-dev", "Vulkan0", "-fitt", "512", "-fitc", "512"),
+            LlamaBackendsCore.gpuBenchmarkArgs("Vulkan0"),
+        )
+        assertEquals(
+            listOf("-ngl", "999", "-dev", "GPUOpenCL", "-fitt", "512", "-fitc", "512"),
+            LlamaBackendsCore.gpuBenchmarkArgs("GPUOpenCL"),
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun unknownGpuBackendCannotBeSelected() {
         LlamaBackendsCore.gpuDeviceArgs("CUDA0")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun unknownGpuBackendCannotBeBenchmarked() {
+        LlamaBackendsCore.gpuBenchmarkArgs("CUDA0")
     }
 
     @Test fun oldVulkanDriversAreRecognised() {
