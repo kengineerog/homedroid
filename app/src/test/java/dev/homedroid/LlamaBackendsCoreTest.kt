@@ -57,6 +57,8 @@ class LlamaBackendsCoreTest {
             assertTrue(File(dir, "llama-server").exists())
             assertTrue(File(dir, "libggml-cpu-a.so").exists())
             assertTrue(File(dir, "libggml-base.so").exists())
+            assertTrue(File(dir, "libggml.so").exists())
+            assertTrue(File(dir, "libllama.so").exists())
         }
     }
 
