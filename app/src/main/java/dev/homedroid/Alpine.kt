@@ -47,7 +47,11 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
         addAll(ShmCore.bindArgs(shmDir(rootfs).path))
         // Android hides these from apps; programs that read them get plausible stand-ins.
         for (name in FAKE_PROC.keys + "meminfo") addAll(listOf("-b", "${File(meta, "proc/$name").path}:/proc/$name"))
-        addAll(homeBind(paths.home.path, bindHome))
+        val appDataBind = if (bindHome) {
+            File(paths.home, "appdata").mkdirs()
+            File(paths.root, "appdata").also { it.mkdirs() }.path
+        } else null
+        addAll(homeBind(paths.home.path, bindHome, appDataBind))
         // Android's own userland, so bionic programs (the MediaCodec FFmpeg) run in Alpine
         // too. The lib dir keeps its real path: the linker picks its namespace from it. Not in
         // images: they may mount their own data at /data, where the lib dir would appear.
@@ -486,8 +490,13 @@ class Alpine(private val ctx: Context, private val paths: Paths) {
     }
 
     companion object {
-        /** proot arguments that mount the SSH [home] at /mnt/homedroid, or none. */
-        fun homeBind(home: String, bind: Boolean): List<String> = if (bind) listOf("-b", "$home:/mnt/homedroid") else emptyList()
+        /** proot arguments for the administrator's interactive home and private module data. */
+        fun homeBind(home: String, bind: Boolean, appData: String? = null): List<String> = if (bind) {
+            buildList {
+                addAll(listOf("-b", "$home:/mnt/homedroid"))
+                appData?.let { addAll(listOf("-b", "$it:/mnt/homedroid/appdata")) }
+            }
+        } else emptyList()
 
         private const val BRANCH = AlpineBranchCore.TARGET
         private const val VERSION = AlpineBranchCore.TARGET_VERSION
