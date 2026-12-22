@@ -13,42 +13,99 @@ class LlamaBackendsCoreTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private fun runtime(): File = tmp.newFolder("runtime").also {
-        for (n in listOf("llama-server", "libggml-vulkan.so", "libggml-cpu-a.so", "libggml-cpu-b.so")) File(it, n).writeText(n)
+        for (n in listOf(
+            "llama-server", "llama-bench", "libggml-base.so", "libllama.so", "libc++_shared.so",
+            "libggml-vulkan.so", "libggml-opencl.so", "libggml-cpu-a.so", "libggml-cpu-b.so",
+        )) File(it, n).writeText(n)
     }
 
-    @Test fun syncLinksOnlyCpuBackendsAndDropsStaleEntries() {
-        val rt = runtime(); val cpu = File(rt, LlamaBackendsCore.CPU_DIR)
-        cpu.mkdirs(); File(cpu, "libggml-vulkan.so").writeText("old"); File(cpu, "libggml-cpu-gone.so").writeText("old")
+    @Test fun cpuRuntimeContainsCommonAndCpuLibrariesButNoGpuBackend() {
+        val rt = runtime()
+        val cpu = File(rt, LlamaBackendsCore.CPU_DIR)
+        cpu.mkdirs()
+        File(cpu, "libggml-vulkan.so").writeText("old")
+        File(cpu, "libggml-cpu-gone.so").writeText("old")
+
         LlamaBackendsCore.syncCpuDir(rt, cpu)
-        assertEquals(listOf("libggml-cpu-a.so", "libggml-cpu-b.so"), cpu.list()!!.sorted())
-        assertEquals("libggml-cpu-a.so", File(cpu, "libggml-cpu-a.so").readText())
+
+        assertEquals(
+            listOf(
+                "libc++_shared.so", "libggml-base.so", "libggml-cpu-a.so", "libggml-cpu-b.so",
+                "libllama.so", "llama-bench", "llama-server",
+            ),
+            cpu.list()!!.sorted(),
+        )
         assertTrue(Files.isSymbolicLink(File(cpu, "libggml-cpu-a.so").toPath()))
+        assertFalse(File(cpu, "libggml-vulkan.so").exists())
+        assertFalse(File(cpu, "libggml-opencl.so").exists())
+    }
+
+    @Test fun gpuRuntimeFoldersLoadOnlyTheirOwnBackend() {
+        val rt = runtime()
+        val vulkan = File(rt, LlamaBackendsCore.VULKAN_DIR)
+        val opencl = File(rt, LlamaBackendsCore.OPENCL_DIR)
+
+        LlamaBackendsCore.syncBackendDir(rt, vulkan, "vulkan")
+        LlamaBackendsCore.syncBackendDir(rt, opencl, "opencl")
+
+        assertTrue(File(vulkan, "libggml-vulkan.so").exists())
+        assertFalse(File(vulkan, "libggml-opencl.so").exists())
+        assertTrue(File(opencl, "libggml-opencl.so").exists())
+        assertFalse(File(opencl, "libggml-vulkan.so").exists())
+        for (dir in listOf(vulkan, opencl)) {
+            assertTrue(File(dir, "llama-server").exists())
+            assertTrue(File(dir, "libggml-cpu-a.so").exists())
+            assertTrue(File(dir, "libggml-base.so").exists())
+        }
     }
 
     @Test fun syncReplacesStaleCopiesAndWrongLinks() {
-        val rt = runtime(); val cpu = File(rt, LlamaBackendsCore.CPU_DIR)
+        val rt = runtime()
+        val cpu = File(rt, LlamaBackendsCore.CPU_DIR)
         cpu.mkdirs()
-        File(cpu, "libggml-cpu-a.so").writeText("from an older runtime, longer")      // stale copy
-        Files.createSymbolicLink(File(cpu, "libggml-cpu-b.so").toPath(), File(tmp.root, "elsewhere").toPath()) // wrong target
+        File(cpu, "libggml-cpu-a.so").writeText("from an older runtime, longer")
+        Files.createSymbolicLink(File(cpu, "libggml-cpu-b.so").toPath(), File(tmp.root, "elsewhere").toPath())
+
         LlamaBackendsCore.syncCpuDir(rt, cpu)
+
         assertEquals("libggml-cpu-a.so", File(cpu, "libggml-cpu-a.so").readText())
-        assertEquals(File(rt, "libggml-cpu-b.so").toPath(), Files.readSymbolicLink(File(cpu, "libggml-cpu-b.so").toPath()))
-        LlamaBackendsCore.syncCpuDir(rt, cpu) // idempotent
-        assertEquals(2, cpu.list()!!.size)
+        assertEquals(
+            File(rt, "libggml-cpu-b.so").toPath(),
+            Files.readSymbolicLink(File(cpu, "libggml-cpu-b.so").toPath()),
+        )
+        LlamaBackendsCore.syncCpuDir(rt, cpu)
+        assertEquals(7, cpu.list()!!.size)
     }
 
-    @Test fun cpuModeExposesOnlyCpuBackends() {
+    @Test fun backendFilesStaySeparate() {
         val files = listOf(
-            "llama-server", "libllama.so", "libggml-base.so", "libggml.so", "libc++_shared.so",
-            "libggml-vulkan.so", "libggml-opencl.so",
+            "llama-server", "llama-bench", "libllama.so", "libggml-base.so", "libggml.so",
+            "libc++_shared.so", "libggml-vulkan.so", "libggml-opencl.so",
             "libggml-cpu-android_armv8.6_1.so", "libggml-cpu-android_armv8.0_1.so", ".sha256",
         )
         assertEquals(
-            listOf("libggml-cpu-android_armv8.0_1.so", "libggml-cpu-android_armv8.6_1.so"),
-            LlamaBackendsCore.cpuBackendFiles(files),
+            listOf("libggml-vulkan.so"),
+            LlamaBackendsCore.gpuBackendFiles(files, "vulkan"),
         )
-        assertEquals(listOf("libggml-cpu.so"), LlamaBackendsCore.cpuBackendFiles(listOf("libggml-cpu.so", "libggml-vulkan.so")))
-        assertEquals(emptyList<String>(), LlamaBackendsCore.cpuBackendFiles(listOf("libggml-vulkan.so", "libggml-opencl.so")))
+        assertEquals(
+            listOf("libggml-opencl.so"),
+            LlamaBackendsCore.gpuBackendFiles(files, "opencl"),
+        )
+        assertEquals(
+            listOf(
+                "libc++_shared.so", "libggml-base.so", "libggml-cpu-android_armv8.0_1.so",
+                "libggml-cpu-android_armv8.6_1.so", "libggml.so", "libllama.so",
+                "llama-bench", "llama-server",
+            ),
+            LlamaBackendsCore.cpuRuntimeFiles(files),
+        )
+    }
+
+    @Test fun gpuDeviceIdsSelectTheMatchingBackend() {
+        assertEquals("vulkan", LlamaBackendsCore.backendForDevice("Vulkan0"))
+        assertEquals("opencl", LlamaBackendsCore.backendForDevice("GPUOpenCL"))
+        assertEquals("opencl", LlamaBackendsCore.backendForDevice("OpenCL0"))
+        assertEquals(null, LlamaBackendsCore.backendForDevice("CUDA0"))
     }
 
     @Test fun oldVulkanDriversAreRecognised() {
