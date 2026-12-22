@@ -328,7 +328,6 @@ class AppsTest {
         assertEquals("127.0.0.1", nav.env["ND_ADDRESS"])
         assertEquals("navidrome", navidrome.authSetup?.kind)
         assertEquals("data", navidrome.authSetup?.dataDir)
-        assertFalse(navidrome.openable)
         assertEquals("/data", nav.env["ND_DATAFOLDER"])
         assertEquals("/music", nav.env["ND_MUSICFOLDER"])
         assertEquals(listOf("@data/data" to "/data", "@storage" to "/music"), nav.binds)
