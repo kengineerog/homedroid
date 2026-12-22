@@ -16,7 +16,6 @@ class AppLibraryCoreTest {
         assertFalse(matches("home", true, 2))
         assertFalse(matches("server", true, 0))
     }
-}
 
     @Test fun sharedServiceLibrariesUseTheSameAlpineDefaultAsSingleServiceModules() {
         val alpine = File("/phone/alpine")
@@ -39,3 +38,4 @@ class AppLibraryCoreTest {
             AppLibraryCore.defaultDirectory(true, false, "/downloads", alpine, appData),
         )
     }
+}
