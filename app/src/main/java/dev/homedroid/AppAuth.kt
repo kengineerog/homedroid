@@ -54,7 +54,7 @@ object AppAuth {
         val dir = configDir(apps, app)
             ?: return AppAuthCore.LoginSetupStatus(pending = true, localOnly = true)
         return statusFor(dir, app) { dbFile ->
-            when (app.authSetup?.kind) {
+            when (spec.kind) {
                 AppAuthCore.KIND_AUDIOBOOKSHELF -> readAudiobookshelfRootUser(dbFile)
                 AppAuthCore.KIND_NAVIDROME -> readNavidromeUser(dbFile)
                 else -> null
