@@ -102,6 +102,7 @@ for abi in "${abis[@]}"; do
   find "build-$abi/bin" -maxdepth 1 -name '*.so*' -exec cp -P {} "$bundle/" \;
   ls -l "$bundle"
   ls "$bundle" | grep -q libggml-vulkan || { echo "no Vulkan backend was built for $abi" >&2; exit 1; }
+  ls "$bundle" | grep -q libggml-opencl || { echo "no OpenCL backend was built for $abi" >&2; exit 1; }
   ls "$bundle" | grep -q libggml-cpu || { echo "no CPU backend was built for $abi" >&2; exit 1; }
   triple=$(case $abi in arm64-v8a) echo aarch64-linux-android;; x86_64) echo x86_64-linux-android;; esac)
   cp "$sysroot/usr/lib/$triple/libc++_shared.so" "$bundle/"
