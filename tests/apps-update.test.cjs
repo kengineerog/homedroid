@@ -152,7 +152,7 @@ test('JDownloader 2 and Navidrome are complete phone-friendly OCI modules', () =
   assert.equal(jd.port, 3129);
   assert.equal(jd.openable, false, 'JDownloader is managed through my.jdownloader.org, not a local web UI');
   assert.equal(jd.update.kind, 'oci');
-  assert.match(jd.images.server, /^antlafarge\\/jdownloader@sha256:[0-9a-f]{64}$/);
+  assert.match(jd.images.server, /^antlafarge\/jdownloader@sha256:[0-9a-f]{64}$/);
   assert.deepEqual(jd.arches, ['arm64', 'amd64']);
   assert.ok(jd.services.some(service =>
     service.env.JD_DEVICENAME &&
@@ -164,7 +164,7 @@ test('JDownloader 2 and Navidrome are complete phone-friendly OCI modules', () =
   assert.ok(music, 'Navidrome catalog entry missing');
   assert.equal(music.port, 4533);
   assert.equal(music.update.kind, 'oci');
-  assert.match(music.images.server, /^navidrome\\/navidrome:[0-9]+\\.[0-9]+\\.[0-9]+$/);
+  assert.match(music.images.server, /^navidrome\/navidrome:[0-9]+\\.[0-9]+\\.[0-9]+$/);
   assert.deepEqual(music.arches, ['arm64', 'amd64']);
   assert.ok(music.services.some(service =>
     service.env.ND_MUSICFOLDER === '/music' &&
