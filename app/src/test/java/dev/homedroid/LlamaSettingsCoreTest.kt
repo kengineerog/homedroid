@@ -109,3 +109,12 @@ class LlamaSettingsCoreTest {
         )
     }
 }
+
+
+    @Test fun modelDownloadRemainsActiveWhileItsChecksumIsBeingChecked() {
+        assertTrue(LlamaSettingsCore.modelDownloadActive("running"))
+        assertTrue(LlamaSettingsCore.modelDownloadActive("checking"))
+        assertFalse(LlamaSettingsCore.modelDownloadActive("done"))
+        assertFalse(LlamaSettingsCore.modelDownloadActive("failed"))
+        assertFalse(LlamaSettingsCore.modelDownloadActive(null))
+    }
