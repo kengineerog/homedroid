@@ -108,6 +108,22 @@ class LlamaBackendsCoreTest {
         assertEquals(null, LlamaBackendsCore.backendForDevice("CUDA0"))
     }
 
+    @Test fun gpuLayerCountIsChosenToFitAvailableDeviceMemory() {
+        assertEquals(
+            listOf("--device", "Vulkan0", "--gpu-layers", "auto", "--fit", "on"),
+            LlamaBackendsCore.gpuDeviceArgs("Vulkan0"),
+        )
+        assertEquals(
+            listOf("--device", "GPUOpenCL", "--gpu-layers", "auto", "--fit", "on"),
+            LlamaBackendsCore.gpuDeviceArgs("GPUOpenCL"),
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun unknownGpuBackendCannotBeSelected() {
+        LlamaBackendsCore.gpuDeviceArgs("CUDA0")
+    }
+
     @Test fun oldVulkanDriversAreRecognised() {
         assertTrue(LlamaBackendsCore.gpuUnsupported(134, ""))
         assertTrue(LlamaBackendsCore.gpuUnsupported(1, "ggml_vulkan: Error: Vulkan 1.2 required."))
