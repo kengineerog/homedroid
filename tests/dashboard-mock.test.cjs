@@ -975,3 +975,45 @@ test('mock AI settings persist model-default context and K/V cache, and reject i
   const page = await fetch(f.base);
   assert.match(await page.text(), /oninput\s*=\s*\$('#aiRunForm'\)\.onchange/);
 });
+
+
+test('mock AI settings reject malformed values and unsafe model paths atomically', async t => {
+  const f = await fixture(t);
+  const initial = (await f.request('ai')).data;
+  const fail = async body => {
+    const response = await f.request('ai/settings', 'POST', body);
+    assert.equal(response.status, 400);
+  };
+
+  await fail({contextSize: '65536'});
+  await fail({contextSize: 65536.5});
+  await fail({threads: '4'});
+  await fail({cacheType: 7});
+  await fail({device: null});
+  await fail({localModel: '../outside.gguf'});
+
+  const after = (await f.request('ai')).data;
+  assert.equal(after.contextSize, initial.contextSize);
+  assert.equal(after.threads, initial.threads);
+  assert.equal(after.cacheType, initial.cacheType);
+  assert.equal(after.device, initial.device);
+  assert.equal(after.localModel, initial.localModel);
+});
+
+test('mock AI settings clear the selected model when switching storage without that file', async t => {
+  const f = await fixture(t);
+  const initial = (await f.request('ai')).data;
+  assert.ok(initial.localModel);
+  const switched = await f.request('ai/settings', 'POST', {
+    localModel: initial.localModel,
+    modelsDir: '',
+    contextSize: initial.contextSize,
+    cacheType: initial.cacheType,
+    threads: initial.threads,
+    device: initial.device,
+  });
+  assert.equal(switched.status, 200);
+  const after = (await f.request('ai')).data;
+  assert.equal(after.modelsDir, null);
+  assert.equal(after.localModel, null);
+});
