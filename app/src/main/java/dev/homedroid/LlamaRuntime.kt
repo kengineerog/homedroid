@@ -178,8 +178,10 @@ class LlamaRuntime(context: Context) {
         if (!installed) return emptyList()
         val key = stamp.readText().trim()
         val found = try {
-            val (rc, out) = run("llama-server", listOf("--list-devices"), 60)
-            if (rc != 0) emptyList() else parseDevices(out)
+            val (_, out) = run("llama-server", listOf("--list-devices"), 60)
+            // Keep devices that initialized successfully even if another backend (for example,
+            // Vulkan on a pre-1.2 driver) made the listing command return a nonzero exit code.
+            parseDevices(out)
         } catch (_: Exception) { emptyList() }
         devices = found
         prefs.edit().putString("devices", JSONObject().put("runtime", key)
