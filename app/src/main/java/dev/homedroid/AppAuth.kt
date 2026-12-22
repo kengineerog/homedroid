@@ -382,7 +382,7 @@ object AppAuth {
                     "${app.name} rejected the first-admin details (HTTP ${reply.code})",
                     AppAuthCore.ERR_REJECTED,
                 )
-                429 -> error(429, "${app.name} is rate-limiting setup; wait and try again", AppAuthCore.ERR_REJECTED)
+                429 -> error(429, "${app.name} is rate-limiting setup; wait and try again", AppAuthCore.ERR_RATE_LIMITED)
                 else -> error(
                     502,
                     "${app.name} returned an unexpected setup response (HTTP ${reply.code})",
