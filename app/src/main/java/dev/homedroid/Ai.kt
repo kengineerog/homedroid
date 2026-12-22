@@ -349,7 +349,7 @@ class Ai(context: Context) {
     private fun saveSettings(body: JSONObject): Response {
         if (body.has("contextSize")) {
             val c = body.getInt("contextSize")
-            if (!LlamaSettingsCore.validContextSize(c)) return Response.error(400, "Context must be 0 (model default) or 512–1,048,576 tokens")
+            if (!LlamaSettingsCore.validContextSize(c)) return Response.error(400, "Context must be 0 (model default) or at least 512 tokens")
         }
         if (body.has("cacheType") && !LlamaSettingsCore.validCacheType(body.optString("cacheType"))) {
             return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
@@ -584,12 +584,13 @@ class Ai(context: Context) {
                 "--poll", "0", "--sleep-idle-seconds", "600",
                 // The model's own chat template, which the MCP agent's tool calls need.
                 "--jinja",
-            ) + llama.deviceArgs()
-            val runDir = llama.serverDir()
+            )
+            val (deviceArgs, runDir) = llama.serverLaunch()
+            val launchArgs = args + deviceArgs
             // The executable and shared libraries come from the same isolated backend folder.
             // This keeps an unsupported Vulkan driver from blocking a working OpenCL backend.
             // The key goes through the environment so it doesn't show up in the process list.
-            return Spec(SERVICE, llama.command("llama-server", args, runDir), mapOf("LLAMA_API_KEY" to c.localKey), runDir)
+            return Spec(SERVICE, llama.command("llama-server", launchArgs, runDir), mapOf("LLAMA_API_KEY" to c.localKey), runDir)
         }
     }
 }
