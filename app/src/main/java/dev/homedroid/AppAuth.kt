@@ -50,7 +50,9 @@ object AppAuth {
      * Returns null when [app] has no `authSetup` or already has an admin account configured.
      */
     fun statusFor(apps: Apps, app: AppDef): AppAuthCore.LoginSetupStatus? {
-        val dir = configDir(apps, app) ?: return null
+        val spec = app.authSetup ?: return null
+        val dir = configDir(apps, app)
+            ?: return AppAuthCore.LoginSetupStatus(pending = true, localOnly = true)
         return statusFor(dir, app) { dbFile ->
             when (app.authSetup?.kind) {
                 AppAuthCore.KIND_AUDIOBOOKSHELF -> readAudiobookshelfRootUser(dbFile)
@@ -86,7 +88,7 @@ object AppAuth {
                 }
                 AppAuthCore.navidromeStatus(dbExists) { dbHasRootUser(dbFile) }
             }
-            else -> null
+            else -> AppAuthCore.LoginSetupStatus(pending = true, localOnly = true)
         }
     }
 
@@ -96,7 +98,7 @@ object AppAuth {
      */
     fun isLoginConfigured(apps: Apps, app: AppDef): Boolean {
         val spec = app.authSetup ?: return true
-        if (spec.kind !in setOf(AppAuthCore.KIND_AUDIOBOOKSHELF, AppAuthCore.KIND_NAVIDROME)) return true
+        if (!AppAuthCore.supportsSetupKind(spec.kind)) return false
         val dir = configDir(apps, app) ?: return false
         return isLoginConfigured(dir, app) { dbFile ->
             when (spec.kind) {
