@@ -1,7 +1,7 @@
 package dev.homedroid
 
 object LlamaSettingsCore {
-    const val MAX_CONTEXT_TOKENS = 1_048_576
+    const val MAX_CONTEXT_TOKENS = Int.MAX_VALUE
     private val cacheTypes = setOf("f16", "q8_0", "q4_0")
 
     fun validContextSize(value: Int): Boolean =
