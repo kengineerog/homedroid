@@ -19,6 +19,8 @@ object LlamaSettingsCore {
 
     fun validModelFileName(value: String): Boolean = modelFileName.matches(value)
 
+    fun modelDownloadActive(state: String?): Boolean = state == "running" || state == "checking"
+
     /** Drop a previously selected model when a storage switch leaves that same file behind. */
     fun modelAfterDirectoryChange(
         currentModel: String?,
