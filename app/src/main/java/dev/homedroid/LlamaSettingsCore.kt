@@ -5,6 +5,30 @@ object LlamaSettingsCore {
     const val LEGACY_MAX_CONTEXT_TOKENS = 32768
     const val LEGACY_DEFAULT_CONTEXT_TOKENS = 4096
     private val cacheTypes = setOf("f16", "q8_0", "q4_0")
+    private val modelFileName = Regex("[A-Za-z0-9._-]+\\.gguf")
+
+    /** Reads a JSON number only when it is an exact, in-range 32-bit integer. */
+    fun intValue(value: Any?): Int? {
+        val number = value as? Number ?: return null
+        val parsed = number.toDouble()
+        if (!parsed.isFinite() || parsed % 1.0 != 0.0 ||
+            parsed < Int.MIN_VALUE.toDouble() || parsed > Int.MAX_VALUE.toDouble()
+        ) return null
+        return parsed.toInt()
+    }
+
+    fun validModelFileName(value: String): Boolean = modelFileName.matches(value)
+
+    /** Drop a previously selected model when a storage switch leaves that same file behind. */
+    fun modelAfterDirectoryChange(
+        currentModel: String?,
+        requestedModel: String?,
+        directoryChanged: Boolean,
+        requestedModelExists: Boolean,
+    ): String? = if (
+        directoryChanged && requestedModel != null &&
+        requestedModel == currentModel && !requestedModelExists
+    ) null else requestedModel
 
     fun validContextSize(value: Int): Boolean =
         value == 0 || value in 512..MAX_CONTEXT_TOKENS
