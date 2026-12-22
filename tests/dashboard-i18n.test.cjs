@@ -5,7 +5,9 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const html = fs.readFileSync('app/src/main/assets/dashboard.html', 'utf8');
+// Normalize CRLF before locating the inline script, or a Windows checkout makes the
+// body slice include the script and its translation catalogue.
+const html = fs.readFileSync('app/src/main/assets/dashboard.html', 'utf8').replace(/\r\n/g, '\n');
 const script = html.split('<script>')[1].split('</script>')[0];
 const section = script.slice(script.indexOf('// ---- Dashboard copy'), script.indexOf('// ---- End dashboard copy'));
 
