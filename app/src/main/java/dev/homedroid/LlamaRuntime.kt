@@ -116,27 +116,42 @@ class LlamaRuntime(context: Context) {
 
     // --- running ----------------------------------------------------------------------------
 
-    /** argv that runs [program] from the runtime through the system linker; see [argv]. */
-    fun command(program: String, args: List<String>) = argv(abi, dir, program, args)
+    /** argv that runs [program] from an isolated runtime folder through the system linker. */
+    fun command(program: String, args: List<String>, runDir: File = dir) =
+        argv(abi, runDir, program, args)
 
-    /**
-     * The working directory of a run that must not touch the GPU: ggml loads every backend it
-     * finds in the working directory at startup (see [LlamaBackendsCore]), and the Vulkan one
-     * aborts on old drivers. This folder links only the CPU backends; the shared libraries
-     * still come from [dir] through LD_LIBRARY_PATH. Rebuilt each time, it's a few symlinks.
-     */
-    /**
-     * Falls back to [dir] when the runtime has no separate CPU backend files (a build with the CPU
-     * backend linked in), so a CPU run never starts in a folder with no backend at all.
-     */
+    /** A CPU-only runtime folder that cannot load either GPU backend. */
     fun cpuDir(): File {
         if (LlamaBackendsCore.cpuBackendFiles(dir.list().orEmpty().toList()).isEmpty()) return dir
         return File(dir, LlamaBackendsCore.CPU_DIR).also { LlamaBackendsCore.syncCpuDir(dir, it) }
     }
 
+    /** One GPU backend per folder, so a failing Vulkan driver cannot prevent OpenCL discovery. */
+    private fun backendDir(backend: String): File {
+        if (LlamaBackendsCore.gpuBackendFiles(dir.list().orEmpty().toList(), backend).isEmpty()) return dir
+        val folder = when (backend) {
+            "vulkan" -> LlamaBackendsCore.VULKAN_DIR
+            "opencl" -> LlamaBackendsCore.OPENCL_DIR
+            else -> throw IllegalArgumentException("Unknown llama.cpp backend: $backend")
+        }
+        return File(dir, folder).also { LlamaBackendsCore.syncBackendDir(dir, it, backend) }
+    }
+
     /** Runs a runtime program to completion; returns its exit code and output. */
-    fun run(program: String, args: List<String>, timeoutSeconds: Long = 600, cpuOnly: Boolean = false): Pair<Int, String> {
-        val p = ProcessBuilder(command(program, args)).directory(if (cpuOnly) cpuDir() else dir).redirectErrorStream(true).start()
+    fun run(
+        program: String,
+        args: List<String>,
+        timeoutSeconds: Long = 600,
+        cpuOnly: Boolean = false,
+        backend: String? = null,
+    ): Pair<Int, String> {
+        require(!(cpuOnly && backend != null))
+        val runDir = when {
+            cpuOnly -> cpuDir()
+            backend != null -> backendDir(backend)
+            else -> dir
+        }
+        val p = ProcessBuilder(command(program, args, runDir)).directory(runDir).redirectErrorStream(true).start()
         p.outputStream.close()
         val out = StringBuilder()
         val reader = ProcessOutputCore.reader("llama-run-out", p.inputStream) { synchronized(out) { if (out.length < 200_000) out.append(it).append('\n') } }
@@ -170,23 +185,28 @@ class LlamaRuntime(context: Context) {
     }
 
     /**
-     * Asks the runtime which GPUs it finds (a few seconds) and remembers the answer. Blocking:
-     * call it from a job (install, benchmark), never while building a Spec. Listing loads every
-     * backend, which can abort on a phone with an old GPU driver; that is "no GPU", not an error.
+     * Probes Vulkan and OpenCL in separate runtime folders. A driver failure in one backend must
+     * not hide a working backend in the same process (notably OpenCL on older Adreno phones).
+     * Blocking: call it from a job, never while building a Spec.
      */
     fun refreshDevices(): List<Pair<String, String>> {
         if (!installed) return emptyList()
         val key = stamp.readText().trim()
-        val found = try {
-            val (_, out) = run("llama-server", listOf("--list-devices"), 60)
-            // Keep devices that initialized successfully even if another backend (for example,
-            // Vulkan on a pre-1.2 driver) made the listing command return a nonzero exit code.
-            parseDevices(out)
-        } catch (_: Exception) { emptyList() }
-        devices = found
+        val found = mutableListOf<Pair<String, String>>()
+        for (backend in listOf("vulkan", "opencl")) {
+            if (LlamaBackendsCore.gpuBackendFiles(dir.list().orEmpty().toList(), backend).isEmpty()) continue
+            try {
+                val (_, out) = run("llama-server", listOf("--list-devices"), 60, backend = backend)
+                found += parseDevices(out)
+            } catch (_: Exception) {
+                // A backend can fail independently; continue probing the other one.
+            }
+        }
+        val unique = found.distinctBy { it.first }
+        devices = unique
         prefs.edit().putString("devices", JSONObject().put("runtime", key)
-            .put("list", JSONArray().apply { found.forEach { put(JSONArray().put(it.first).put(it.second)) } }).toString()).apply()
-        return found
+            .put("list", JSONArray().apply { unique.forEach { put(JSONArray().put(it.first).put(it.second)) } }).toString()).apply()
+        return unique
     }
 
     /** Where the model runs: "cpu", "gpu" or "auto" (the benchmark's winner, else the CPU). */
@@ -216,21 +236,39 @@ class LlamaRuntime(context: Context) {
     }
 
     /** llama-server's device flags for the current choice. */
-    fun deviceArgs(): List<String> = deviceChoice().first
+    fun deviceArgs(): List<String> = deviceChoice().args
 
-    /** The working directory llama-server starts in: [dir], or only the CPU backends when it runs on the CPU. */
-    fun serverDir(): File = if (deviceChoice().second) cpuDir() else dir
+    /** The isolated runtime folder matching the selected device. */
+    fun serverDir(): File {
+        val choice = deviceChoice()
+        return when {
+            choice.cpuOnly -> cpuDir()
+            choice.backend != null -> backendDir(choice.backend)
+            else -> dir
+        }
+    }
 
-    /** The device flags, and whether the run must be kept away from the GPU backends. */
-    private fun deviceChoice(): Pair<List<String>, Boolean> {
-        // Both callers (deviceArgs, serverDir) read the same cached answers, so they agree.
+    private data class DeviceChoice(
+        val args: List<String>,
+        val cpuOnly: Boolean,
+        val backend: String? = null,
+    )
+
+    private fun deviceChoice(): DeviceChoice {
         val useGpu = when (device) {
             "gpu" -> true
             "cpu" -> false
-            else -> benchmark?.let { b -> (b.optJSONObject("gpu")?.optDouble("tg") ?: 0.0) > (b.optJSONObject("cpu")?.optDouble("tg") ?: 0.0) } ?: false
+            else -> benchmark?.let { b ->
+                (b.optJSONObject("gpu")?.optDouble("tg") ?: 0.0) >
+                    (b.optJSONObject("cpu")?.optDouble("tg") ?: 0.0)
+            } ?: false
         }
         val g = if (useGpu) gpu() else null
-        return if (g != null) listOf("--device", g, "-ngl", "999") to false else listOf("--device", "none", "-ngl", "0") to true
+        if (g != null) {
+            val backend = LlamaBackendsCore.backendForDevice(g)
+            return DeviceChoice(listOf("--device", g, "-ngl", "999"), cpuOnly = false, backend = backend)
+        }
+        return DeviceChoice(listOf("--device", "none", "-ngl", "0"), cpuOnly = true)
     }
 
     /**
@@ -239,9 +277,15 @@ class LlamaRuntime(context: Context) {
      */
     fun bench(model: File, log: (String) -> Unit): JSONObject {
         val result = JSONObject().put("model", model.name).put("bytes", model.length()).put("at", System.currentTimeMillis())
-        fun one(label: String, args: List<String>, cpuOnly: Boolean = false): JSONObject? {
+        fun one(label: String, args: List<String>, cpuOnly: Boolean = false, backend: String? = null): JSONObject? {
             log("Benchmarking on $label…")
-            val (rc, out) = run("llama-bench", listOf("-m", model.absolutePath, "-p", "128", "-n", "48", "-r", "2", "-o", "json") + args, 900, cpuOnly)
+            val (rc, out) = run(
+                "llama-bench",
+                listOf("-m", model.absolutePath, "-p", "128", "-n", "48", "-r", "2", "-o", "json") + args,
+                900,
+                cpuOnly,
+                backend,
+            )
             if (rc != 0) {
                 // The cause is rarely on the last line (backend loading is logged after it).
                 log("  $label failed (exit $rc):")
@@ -262,7 +306,12 @@ class LlamaRuntime(context: Context) {
         var best: JSONObject? = null
         val gpus = refreshDevices()
         for ((id, name) in gpus) {
-            val r = one("$name ($id)", listOf("-ngl", "999", "-dev", id))
+            val backend = LlamaBackendsCore.backendForDevice(id)
+            if (backend == null) {
+                log("  Skipping $name ($id): unknown backend")
+                continue
+            }
+            val r = one("$name ($id)", listOf("-ngl", "999", "-dev", id), backend = backend)
             if (r == null) {
                 // Old GPU drivers can crash llama.cpp (a Mali-G72 does): never run the model there.
                 result.put("failed", (result.optJSONArray("failed") ?: JSONArray()).put(JSONObject().put("device", id).put("name", name)))
@@ -281,8 +330,8 @@ class LlamaRuntime(context: Context) {
         private const val REPO = "sudiptacmd/homedroid"
 
         /**
-         * argv that runs [program] from [dir] through the system linker, with the runtime's
-         * libraries first, then the vendor's (OpenCL lives there on Qualcomm phones).
+         * argv that runs [program] from [dir] through the system linker, with the selected runtime
+         * folder first, then the vendor's (OpenCL lives there on Qualcomm phones).
          *
          * LD_LIBRARY_PATH is set by env(1) right before the linker, never on the process
          * Homedroid starts: the Supervisor starts every daemon through /system/bin/setsid, and a
