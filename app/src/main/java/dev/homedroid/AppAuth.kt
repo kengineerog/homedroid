@@ -357,15 +357,14 @@ object AppAuth {
         AppAuthCore.validateCredentials(username, password, confirmPassword)?.let {
             return error(400, it, AppAuthCore.ERR_VALIDATION)
         }
-        val payload = JSONObject()
-            .put("username", username.trim())
-            .put("password", password)
-            .put("client", "Homedroid")
-            .put("clientVersion", BuildConfig.VERSION_NAME)
-            .put("name", "Homedroid first-admin setup")
+        val payload = AppAuthCore.navidromeSetupPayload(username, password, BuildConfig.VERSION_NAME)
         return synchronized(setupLock) {
             val reply = try {
-                tcpTransport("127.0.0.1", app.port).request("POST", "/api/auth/setup", payload.toString())
+                tcpTransport("127.0.0.1", app.port).request(
+                    "POST",
+                    AppAuthCore.NAVIDROME_SETUP_PATH,
+                    payload.toString(),
+                )
             } catch (_: IOException) {
                 return@synchronized error(
                     503,
