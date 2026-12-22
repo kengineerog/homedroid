@@ -225,9 +225,11 @@ To use a self-hosted Headscale server instead of Tailscale's own, enter its `htt
 | SSH & SFTP | Public-key login, file transfer and SSH port forwarding | 8022, configurable |
 | Caddy | Serves `~/www` and hosted sites | 8080 |
 | Jellyfin | Media library with phone hardware encoding through MediaCodec | 8096 |
+| Navidrome | Music server for browsers and Subsonic-compatible players; shares the Media library | 4533 |
 | Audiobookshelf | Audiobook and podcast libraries with listening progress across devices | 13378 |
 | Immich | Photo/video backup; machine learning disabled | 2283 |
 | qBittorrent | Downloads into Jellyfin’s shared Media folder | 8081 |
+| JDownloader 2 | Headless download manager controlled through My.JDownloader | 3129 (direct connection) |
 | aria2 | Lightweight torrent client for the same folder, driven by Radarr/Sonarr over RPC | 6800 |
 | Prowlarr | Torrent indexers in one place, synced to Radarr and Sonarr | 9696 |
 | Cloudflare solver | Passes Cloudflare browser checks for Prowlarr indexers with the phone's WebView (FlareSolverr-compatible); this phone only | 8191 |
@@ -295,8 +297,10 @@ each module card, and the phone app on each app.
 | Wi-Fi repeater | 10–30 MB | medium | Grows with the traffic of the devices on its network. |
 | Network tools | about 5 MB | low | Scans and speed tests run only when you start them. |
 | Jellyfin | 200–450 MB | high | Light when your devices play files as they are. Converting video decodes it in software and can use every core. |
+| Navidrome | 40–100 MB | low | Mostly idle while streaming directly; library scans and transcoding use more. |
 | Audiobookshelf | 115–125 MB | low | Direct playback uses little CPU. Scans and audio conversion can use more. |
 | qBittorrent | 40–150 MB | medium | Grows with the number of active torrents. Checking a finished download is busy for a moment. |
+| JDownloader 2 | 250–500 MB | medium | Java memory use grows with active downloads and plugins. |
 | aria2 | 10–30 MB | low | Grows with the number of active torrents; no web page of its own to keep in memory. |
 | Prowlarr | 150–200 MB | low | Busy for a few seconds during each search. |
 | Cloudflare solver | 20–40 MB idle, 100–250 MB while checking | medium | Opens a page in this phone's WebView only while Prowlarr needs a Cloudflare check passed. |
@@ -624,6 +628,14 @@ password under **Connection details** (or **Manage** in the phone app) and chang
 sign-in. Open sign-up starts off (`SIGNUP_MODE=invite`); edit `/var/lib/brightbean-studio/config/env`
 to set your public `APP_URL`, SMTP, or platform OAuth credentials when exposing it behind
 **Domains** or a tunnel for OAuth callbacks and webhooks.
+
+## Music with Navidrome
+
+Install **Navidrome** from Modules to stream music from the shared Media library. It indexes audio files in the same library used by Jellyfin and qBittorrent, then serves them on port **4533**. After its first start, create the administrator account in the web page. Navidrome works with Subsonic-compatible mobile and desktop players as well as its own web player.
+
+## JDownloader 2
+
+Install **JDownloader 2** from Modules. It runs headless; manage it through [My.JDownloader](https://my.jdownloader.org), not a local browser page. Create a My.JDownloader account, start the module once, then open `appdata/jdownloader/config/org.jdownloader.api.myjdownloader.MyJDownloaderSettings.json` in Files and fill in its email and password fields. Restart the module. Downloads are kept in the module's Downloads storage folder. The account credentials stay in Homedroid's private app data; do not share that file.
 
 ## Jellyfin, Immich and home automation
 
