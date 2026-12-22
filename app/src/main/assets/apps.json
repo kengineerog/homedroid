@@ -246,7 +246,6 @@
           "DB_DATABASE_NAME": "immich",
           "REDIS_HOSTNAME": "127.0.0.1",
           "REDIS_PASSWORD": "{{secret}}",
-          "IMMICH_MACHINE_LEARNING_ENABLED": "false",
           "IMMICH_PORT": "2283"
         },
         "binds": [
