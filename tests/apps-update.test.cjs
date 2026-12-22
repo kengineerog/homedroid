@@ -164,7 +164,7 @@ test('JDownloader 2 and Navidrome are complete phone-friendly OCI modules', () =
   assert.ok(music, 'Navidrome catalog entry missing');
   assert.equal(music.port, 4533);
   assert.equal(music.update.kind, 'oci');
-  assert.match(music.images.server, /^navidrome\/navidrome:[0-9]+\\.[0-9]+\\.[0-9]+$/);
+  assert.match(music.images.server, /^navidrome\/navidrome:[0-9]+\.[0-9]+\.[0-9]+$/);
   assert.deepEqual(music.arches, ['arm64', 'amd64']);
   assert.ok(music.services.some(service =>
     service.env.ND_MUSICFOLDER === '/music' &&
