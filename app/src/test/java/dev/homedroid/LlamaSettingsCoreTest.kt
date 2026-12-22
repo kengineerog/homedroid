@@ -72,3 +72,41 @@ class LlamaSettingsCoreTest {
         assertFalse(LlamaSettingsCore.validCacheType("unknown"))
     }
 }
+
+
+    @Test fun settingsParseOnlyExactInRangeIntegers() {
+        assertEquals(0, LlamaSettingsCore.intValue(0))
+        assertEquals(4096, LlamaSettingsCore.intValue(4096L))
+        assertEquals(2147483647, LlamaSettingsCore.intValue(2147483647.0))
+        assertEquals(null, LlamaSettingsCore.intValue("4096"))
+        assertEquals(null, LlamaSettingsCore.intValue(4096.5))
+        assertEquals(null, LlamaSettingsCore.intValue(2147483648L))
+        assertEquals(null, LlamaSettingsCore.intValue(Double.NaN))
+    }
+
+    @Test fun modelSelectionMustBeABasenameForAGgufFile() {
+        assertTrue(LlamaSettingsCore.validModelFileName("Qwen3-1.7B-Q4_K_M.gguf"))
+        assertTrue(LlamaSettingsCore.validModelFileName("model.part-2.gguf"))
+        assertFalse(LlamaSettingsCore.validModelFileName("../outside.gguf"))
+        assertFalse(LlamaSettingsCore.validModelFileName("folder/model.gguf"))
+        assertFalse(LlamaSettingsCore.validModelFileName("model.bin"))
+    }
+
+    @Test fun switchingStorageClearsOnlyThePreviouslySelectedModelWhenItIsAbsent() {
+        assertEquals(
+            null,
+            LlamaSettingsCore.modelAfterDirectoryChange("model.gguf", "model.gguf", true, false),
+        )
+        assertEquals(
+            "model.gguf",
+            LlamaSettingsCore.modelAfterDirectoryChange("model.gguf", "model.gguf", true, true),
+        )
+        assertEquals(
+            "new-model.gguf",
+            LlamaSettingsCore.modelAfterDirectoryChange("model.gguf", "new-model.gguf", true, false),
+        )
+        assertEquals(
+            "model.gguf",
+            LlamaSettingsCore.modelAfterDirectoryChange("model.gguf", "model.gguf", false, false),
+        )
+    }
