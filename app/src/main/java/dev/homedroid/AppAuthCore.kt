@@ -12,6 +12,7 @@ object AppAuthCore {
     const val KIND_AUDIOBOOKSHELF = "audiobookshelf"
     const val KIND_NAVIDROME = "navidrome"
     const val NAVIDROME_DB = "navidrome.db"
+    const val NAVIDROME_SETUP_PATH = "/api/v1/auth/setup"
     const val STATE_FILE = ".homedroid-auth-state"
     const val PROMOTE_FILE = ".homedroid-promote-now"
     const val SETUP_DIR = ".setup"
@@ -65,6 +66,15 @@ object AppAuthCore {
     /** Navidrome keeps first-admin setup open until its user table contains any account. */
     fun navidromeStatus(dbExists: Boolean, dbHasUser: () -> Boolean?): LoginSetupStatus? =
         if (dbExists && dbHasUser() == true) null else LoginSetupStatus(pending = true, localOnly = true)
+
+    /** Exact request body for Navidrome v1's first-admin endpoint. */
+    fun navidromeSetupPayload(username: String, password: String, clientVersion: String): JSONObject =
+        JSONObject()
+            .put("username", username.trim())
+            .put("password", password)
+            .put("client", "Homedroid")
+            .put("clientVersion", clientVersion)
+            .put("name", "Homedroid first-admin setup")
 
     /** Validates dashboard-supplied first-run credentials without echoing secrets back. */
     fun validateCredentials(username: String, password: String, confirmPassword: String?): String? {
