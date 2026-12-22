@@ -101,6 +101,9 @@ for abi in "${abis[@]}"; do
   cp "build-$abi/bin/llama-server" "build-$abi/bin/llama-bench" "$bundle/"
   find "build-$abi/bin" -maxdepth 1 -name '*.so*' -exec cp -P {} "$bundle/" \;
   ls -l "$bundle"
+  for lib in libggml-base.so libggml.so libllama.so; do
+    [[ -s "$bundle/$lib" ]] || { echo "missing core runtime library $lib for $abi" >&2; exit 1; }
+  done
   ls "$bundle" | grep -q libggml-vulkan || { echo "no Vulkan backend was built for $abi" >&2; exit 1; }
   ls "$bundle" | grep -q libggml-opencl || { echo "no OpenCL backend was built for $abi" >&2; exit 1; }
   ls "$bundle" | grep -q libggml-cpu || { echo "no CPU backend was built for $abi" >&2; exit 1; }
