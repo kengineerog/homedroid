@@ -40,6 +40,12 @@ class LlamaSettingsCoreTest {
         )
     }
 
+    @Test fun modelDefaultContextDoesNotBecomeABriefingBudget() {
+        assertEquals(null, LlamaSettingsCore.contextBudgetTokens(0))
+        assertEquals(4096, LlamaSettingsCore.contextBudgetTokens(4096))
+        assertEquals(131072, LlamaSettingsCore.contextBudgetTokens(131072))
+    }
+
     @Test fun onlyTestedCacheTypesAreAccepted() {
         assertTrue(LlamaSettingsCore.validCacheType("f16"))
         assertTrue(LlamaSettingsCore.validCacheType("q8_0"))
