@@ -30,6 +30,7 @@ object AppAuthCore {
     const val ERR_UNEXPECTED = "unexpected_response"
     const val ERR_ALREADY_CONFIGURED = "already_configured"
     const val ERR_REJECTED = "rejected"
+    const val ERR_RATE_LIMITED = "rate_limited"
 
     data class LoginSetupStatus(
         val pending: Boolean,
