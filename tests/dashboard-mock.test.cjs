@@ -946,3 +946,32 @@ test('start order: modules list shows catalog and user "start after"; saving val
   assert.equal((await bad('homeassistant', {after: []})).status, 200);
   assert.deepEqual((await app('homeassistant')).startAfterUser, []);
 });
+
+
+test('mock AI settings persist model-default context and K/V cache, and reject invalid requests without partial saves', async t => {
+  const f = await fixture(t);
+  const before = await f.request('ai');
+  assert.equal(before.status, 200);
+  assert.equal(before.data.cacheType, 'q8_0');
+
+  const saved = await f.request('ai/settings', 'POST', {contextSize: 0, cacheType: 'q4_0'});
+  assert.equal(saved.status, 200);
+  const after = await f.request('ai');
+  assert.equal(after.data.contextSize, 0);
+  assert.equal(after.data.cacheType, 'q4_0');
+
+  const large = await f.request('ai/settings', 'POST', {contextSize: 65536});
+  assert.equal(large.status, 200);
+  assert.equal((await f.request('ai')).data.contextSize, 65536);
+
+  const invalidCache = await f.request('ai/settings', 'POST', {cacheType: 'invalid'});
+  assert.equal(invalidCache.status, 400);
+  const invalidThreads = await f.request('ai/settings', 'POST', {cacheType: 'f16', threads: 65});
+  assert.equal(invalidThreads.status, 400);
+  const unchanged = await f.request('ai');
+  assert.equal(unchanged.data.cacheType, 'q4_0');
+  assert.equal(unchanged.data.contextSize, 65536);
+
+  const page = await fetch(f.base);
+  assert.match(await page.text(), /oninput\s*=\s*\$('#aiRunForm'\)\.onchange/);
+});
