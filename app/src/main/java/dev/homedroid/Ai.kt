@@ -216,7 +216,8 @@ class Ai(context: Context) {
     }
 
     /** The context window of [t] in tokens when it is known: the on-phone model's; null for a cloud service. */
-    fun contextTokens(t: AiCore.Target): Int? = if (t.local) cfg.contextSize else null
+    fun contextTokens(t: AiCore.Target): Int? =
+        if (t.local) LlamaSettingsCore.contextBudgetTokens(cfg.contextSize) else null
 
     /** One non-streaming chat completion, whole: the MCP agent reads its tool calls. */
     fun complete(t: AiCore.Target, body: JSONObject, readTimeoutMs: Int? = null): JSONObject {
@@ -347,55 +348,63 @@ class Ai(context: Context) {
     }
 
     private fun saveSettings(body: JSONObject): Response {
-        if (body.has("contextSize")) {
-            val c = body.getInt("contextSize")
-            if (!LlamaSettingsCore.validContextSize(c)) return Response.error(400, "Context must be 0 (model default) or at least 512 tokens")
+        val nextContextSize = if (body.has("contextSize")) body.getInt("contextSize") else cfg.contextSize
+        if (!LlamaSettingsCore.validContextSize(nextContextSize)) {
+            return Response.error(400, "Context must be 0 (model default) or at least 512 tokens")
         }
-        if (body.has("cacheType") && !LlamaSettingsCore.validCacheType(body.optString("cacheType"))) {
+
+        val nextCacheType = if (body.has("cacheType")) body.optString("cacheType") else cfg.cacheType
+        if (!LlamaSettingsCore.validCacheType(nextCacheType)) {
             return Response.error(400, "K/V cache type must be F16, Q8_0 or Q4_0")
         }
-        var restart = false
-        if (body.has("localModel")) {
-            val f = body.optString("localModel").ifEmpty { null }
-            if (f != null && !File(modelsDir, f).isFile) return Response.error(400, "Download that model first")
-            if (f != cfg.localModel) { cfg.localModel = f; restart = true }
+
+        val nextThreads = if (body.has("threads")) body.getInt("threads") else cfg.threads
+        if (nextThreads !in 0..64) return Response.error(400, "Invalid thread count")
+
+        val nextDevice = if (body.has("device")) body.optString("device") else llama.device
+        if (nextDevice !in setOf("auto", "cpu", "gpu")) return Response.error(400, "Pick Auto, CPU or GPU")
+
+        val nextFallback = if (body.has("fallback")) body.optString("fallback") else cfg.fallback
+        if (nextFallback.isNotEmpty() &&
+            (nextFallback.startsWith("local/") || cfg.providers.none { nextFallback.startsWith(it.id + "/") })
+        ) {
+            return Response.error(400, "Pick a cloud model as the fallback")
         }
-        if (body.has("contextSize")) {
-            val c = body.getInt("contextSize")
-            if (c != cfg.contextSize) { cfg.contextSize = c; restart = true }
-        }
-        if (body.has("cacheType")) {
-            val t = body.optString("cacheType")
-            if (t != cfg.cacheType) { cfg.cacheType = t; restart = true }
-        }
-        if (body.has("threads")) {
-            val t = body.getInt("threads")
-            if (t !in 0..64) return Response.error(400, "Invalid thread count")
-            if (t != cfg.threads) { cfg.threads = t; restart = true }
-        }
-        if (body.has("device")) {
-            val d = body.optString("device")
-            if (d !in setOf("auto", "cpu", "gpu")) return Response.error(400, "Pick Auto, CPU or GPU")
-            if (d != llama.device) { llama.device = d; restart = true }
-        }
-        if (body.has("fallback")) {
-            val f = body.optString("fallback")
-            if (f.isNotEmpty() && (f.startsWith("local/") || cfg.providers.none { f.startsWith(it.id + "/") })) {
-                return Response.error(400, "Pick a cloud model as the fallback")
-            }
-            cfg.fallback = f
-        }
+
+        val nextModelsDir = if (body.has("modelsDir")) body.optString("modelsDir").ifEmpty { null } else cfg.modelsDir
         if (body.has("modelsDir")) {
-            val d = body.optString("modelsDir").ifEmpty { null }
-            val allowed = listOf<String?>(null) + Storage.volumes(ctx).filter { it.removable }.mapNotNull { v -> v.appDir?.let { File(it, "models").path } }
-            if (d !in allowed) return Response.error(400, "Pick one of the offered locations")
-            if (d != cfg.modelsDir) {
-                if (download?.state == "running") return Response.error(409, "Wait for the download to finish")
-                cfg.modelsDir = d
-                cfg.localModel = cfg.localModel?.takeIf { File(dir(ctx), it).isFile }
-                restart = true
+            val allowed = listOf<String?>(null) + Storage.volumes(ctx).filter { it.removable }
+                .mapNotNull { v -> v.appDir?.let { File(it, "models").path } }
+            if (nextModelsDir !in allowed) return Response.error(400, "Pick one of the offered locations")
+            if (nextModelsDir != cfg.modelsDir && download?.state == "running") {
+                return Response.error(409, "Wait for the download to finish")
             }
         }
+
+        val nextModelsDirectory = nextModelsDir?.let(::File) ?: File(ctx.filesDir, "ai/models")
+        val requestedModel = if (body.has("localModel")) {
+            body.optString("localModel").ifEmpty { null }
+        } else {
+            cfg.localModel
+        }
+        val nextLocalModel = if (body.has("modelsDir") && nextModelsDir != cfg.modelsDir && !body.has("localModel")) {
+            requestedModel?.takeIf { File(nextModelsDirectory, it).isFile }
+        } else {
+            requestedModel
+        }
+        if (nextLocalModel != null && !File(nextModelsDirectory, nextLocalModel).isFile) {
+            return Response.error(400, "Download that model first")
+        }
+
+        var restart = false
+        if (nextLocalModel != cfg.localModel) { cfg.localModel = nextLocalModel; restart = true }
+        if (nextContextSize != cfg.contextSize) { cfg.contextSize = nextContextSize; restart = true }
+        if (nextCacheType != cfg.cacheType) { cfg.cacheType = nextCacheType; restart = true }
+        if (nextThreads != cfg.threads) { cfg.threads = nextThreads; restart = true }
+        if (nextDevice != llama.device) { llama.device = nextDevice; restart = true }
+        if (nextFallback != cfg.fallback) cfg.fallback = nextFallback
+        if (nextModelsDir != cfg.modelsDir) { cfg.modelsDir = nextModelsDir; restart = true }
+
         if (restart && cfg.enabled) ServerService.reconcile(ctx, forceRestart = setOf(SERVICE))
         return Response.ok()
     }
