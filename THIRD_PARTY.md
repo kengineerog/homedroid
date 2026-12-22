@@ -73,5 +73,7 @@ user installs the corresponding app, and remain under their own licenses:
 - Fireshare container image (GPL-3.0): https://github.com/fireshare-app/fireshare
 - OpenTubeX sync server container image (AGPL-3.0): https://github.com/OpenTubeX/sync-server
 - YTPTube container image (MIT, with Debian, Python, ffmpeg and yt-dlp inside under their own licenses): https://github.com/arabcoders/ytptube
+- JDownloader 2 headless container image (MIT): https://github.com/antlafarge/jdownloader
+- Navidrome container image (GPL-3.0): https://github.com/navidrome/navidrome
 - opencode release binary (MIT): https://github.com/anomalyco/opencode. It sends your prompts and code to the AI provider you configure.
 - BrightBean Studio source archive (AGPL-3.0): https://github.com/brightbeanxyz/brightbean-studio
