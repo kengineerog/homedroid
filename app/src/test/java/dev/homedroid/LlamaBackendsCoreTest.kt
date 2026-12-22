@@ -147,3 +147,17 @@ class LlamaBackendsCoreTest {
         assertFalse(LlamaBackendsCore.gpuUnsupported(0, ""))
     }
 }
+
+
+    @Test fun installableRuntimeRequiresBothGpuBackendsAndCpuPrograms() {
+        val valid = listOf(
+            "llama-server", "llama-bench", "libc++_shared.so",
+            "libggml-cpu-android_armv8.6_1.so", "libggml-vulkan.so", "libggml-opencl.so",
+        )
+        assertEquals(null, LlamaBackendsCore.runtimeBundleProblem(valid))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "llama-bench")!!.contains("llama-bench"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml-cpu-android_armv8.6_1.so")!!.contains("CPU backend"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml-vulkan.so")!!.contains("Vulkan backend"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libggml-opencl.so")!!.contains("OpenCL backend"))
+        assertTrue(LlamaBackendsCore.runtimeBundleProblem(valid - "libc++_shared.so")!!.contains("libc++_shared.so"))
+    }
