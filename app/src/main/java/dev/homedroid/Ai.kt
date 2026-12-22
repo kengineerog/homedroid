@@ -418,7 +418,7 @@ class Ai(context: Context) {
             val allowed = listOf<String?>(null) + Storage.volumes(ctx).filter { it.removable }
                 .mapNotNull { v -> v.appDir?.let { File(it, "models").path } }
             if (nextModelsDir !in allowed) return Response.error(400, "Pick one of the offered locations")
-            if (nextModelsDir != cfg.modelsDir && download?.state == "running") {
+            if (nextModelsDir != cfg.modelsDir && LlamaSettingsCore.modelDownloadActive(download?.state)) {
                 return Response.error(409, "Wait for the download to finish")
             }
         }
@@ -497,7 +497,7 @@ class Ai(context: Context) {
 
     private fun startDownload(body: JSONObject): Response {
         if (!localSupported) return Response.error(409, unsupportedMessage())
-        if (download?.state == "running") return Response.error(409, "Another model is downloading")
+        if (LlamaSettingsCore.modelDownloadActive(download?.state)) return Response.error(409, "Another model is downloading")
         val entry = AiCore.CATALOG.firstOrNull { it.id == body.optString("id") }
         val url = entry?.url ?: body.optString("url").trim()
         val name = Regex("[A-Za-z0-9._-]+\\.gguf").matchEntire(url.substringBefore('?').substringAfterLast('/'))?.value
