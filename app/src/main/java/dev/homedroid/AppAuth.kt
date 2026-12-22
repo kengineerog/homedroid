@@ -375,11 +375,12 @@ object AppAuth {
             when (reply.code) {
                 201 -> SetupResult(200, JSONObject().put("ready", true))
                 409 -> error(409, "${app.name} login is already configured", AppAuthCore.ERR_ALREADY_CONFIGURED)
-                400, 413, 429 -> error(
+                400, 413 -> error(
                     400,
                     "${app.name} rejected the first-admin details (HTTP ${reply.code})",
                     AppAuthCore.ERR_REJECTED,
                 )
+                429 -> error(429, "${app.name} is rate-limiting setup; wait and try again", AppAuthCore.ERR_REJECTED)
                 else -> error(
                     502,
                     "${app.name} returned an unexpected setup response (HTTP ${reply.code})",
@@ -393,11 +394,19 @@ object AppAuth {
         if (!dbFile.isFile) return false
         val header = ByteArray(100)
         val read = try {
-            dbFile.inputStream().use { it.read(header) }
+            dbFile.inputStream().buffered().use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) break
+                    offset += count
+                }
+                offset
+            }
         } catch (_: IOException) {
             return null
         }
-        if (read < 100 || !DbFiles.isSqlite(header)) return false
+        if (read < header.size || !DbFiles.isSqlite(header)) return false
         return try {
             val noDeleteHandler = DatabaseErrorHandler { }
             SQLiteDatabase.openDatabase(
@@ -435,11 +444,19 @@ object AppAuth {
         if (!dbFile.isFile) return false
         val header = ByteArray(100)
         val read = try {
-            dbFile.inputStream().use { it.read(header) }
+            dbFile.inputStream().buffered().use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) break
+                    offset += count
+                }
+                offset
+            }
         } catch (_: IOException) {
             return null
         }
-        if (read < 100 || !DbFiles.isSqlite(header)) return false
+        if (read < header.size || !DbFiles.isSqlite(header)) return false
         return try {
             val noDeleteHandler = DatabaseErrorHandler { }
             SQLiteDatabase.openDatabase(
