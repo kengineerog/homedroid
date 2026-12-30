@@ -194,6 +194,8 @@ class AppGate(
     /** The dashboard firewall: a gate login gives a dashboard session, so it applies to logging in. */
     private val allowed: (Request) -> Boolean = { true },
     private val enforce: () -> Boolean = { true },
+    /** Trust the private Homedroid WebView cookie for this gate (never ordinary loopback peers). */
+    private val panelAccess: Boolean = false,
     bindAddress: InetAddress? = null,
 ) {
     // Its own pool: long polls and WebSockets each hold a thread, and never the dashboard's.
@@ -218,7 +220,8 @@ class AppGate(
      * The session cookie goes to every port of the phone's address, so a page served by another
      * app could use it: it only counts for requests from this gate's own pages.
      */
-    private fun signedIn(r: Request) = session(r) && AuthSecurity.browserAllowed("GET", r.headers)
+    private fun signedIn(r: Request) =
+        (session(r) || panelAccess && r.panel) && AuthSecurity.browserAllowed("GET", r.headers)
 
     private fun handle(r: Request): Response {
         if (r.target.any { it <= ' ' || it.code == 127 }) return Response.error(400, "bad request")
@@ -262,7 +265,8 @@ class AppGate(
     /** Passes [r] on, closing the connection once what allowed it no longer does. */
     private fun proxied(r: Request, signedIn: Boolean, verified: GateAuth.Result?): Response {
         val valid = {
-            !enforce() || (signedIn && session(r)) || (verified != null && auth?.stamp() == verified.stamp)
+            !enforce() || (signedIn && (session(r) || panelAccess && r.panel)) ||
+                (verified != null && auth?.stamp() == verified.stamp)
         }
         // Apart from anonymous clients, so their failed logins never block a signed-in browser's.
         val source = auth?.source(if (signedIn) "session:${r.remote}" else r.remote)
