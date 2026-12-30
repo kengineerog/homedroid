@@ -119,8 +119,8 @@ class Dashboard(private val ctx: Context) {
                 val check = gateAuths.getOrPut(app.id) { GateAuth(spec.auth, { spec.authFile?.let(::alpineFile) }, spec.internalPort) }
                 val gate = AppGate(app.name, app.port, spec.internalPort, check, spec.rewriteHost, COOKIE,
                     session = { r -> synchronized(auth) { auth.session(r.cookie(COOKIE)) } },
-                    login = ::gateLogin, allowed = firewall::allows, enforce = { app.id !in cfg.gateOff },
-                    panelAccess = app.id == "jdownloader2")
+                    login = ::gateLogin, allowed = firewall::allows,
+                    enforce = { app.id != "jdownloader2" && app.id !in cfg.gateOff })
                 try {
                     gate.start()
                     gates[app.id] = gate
@@ -664,7 +664,9 @@ class Dashboard(private val ctx: Context) {
             // real text comes from GET /api/modules/<id>/notice when the user asks for it.
             if (installed && !cfg.isDisabled(a.id)) apps.fileNotice(a, alpine.root, mask = true)?.let { o.put("notice", it).put("hasLoginNotice", true) }
             o.put("services", jsonArray(a.serviceNames))
-            if (installed && a.gate != null) o.put("gate", JSONObject().put("enabled", a.id !in cfg.gateOff).put("ungated", a.id in ungated))
+            if (installed && a.gate != null) o.put("gate", JSONObject()
+                .put("enabled", a.id != "jdownloader2" && a.id !in cfg.gateOff)
+                .put("ungated", a.id in ungated))
             appState(o, a)
         })
         core.put(JSONObject().put("id", "camera").put("name", "IPCam")
@@ -1119,6 +1121,7 @@ class Dashboard(private val ctx: Context) {
 
     private fun moduleAction(id: String, action: String, r: Request): Response {
         if (action == "gate-on" || action == "gate-off") {
+            if (id == "jdownloader2") return Response.error(404, "JDownloader 2 does not use the Homedroid login")
             if (apps.catalog.none { it.id == id && it.gate != null }) return Response.error(404, "This module has no Homedroid login")
             cfg.gateOff = if (action == "gate-off") cfg.gateOff + id else cfg.gateOff - id
             return Response.ok()
