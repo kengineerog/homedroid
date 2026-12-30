@@ -245,6 +245,42 @@ class AppGateTest {
         }
     }
 
+    @Test fun privatePanelCookieDoesNotDisableOtherAppGates() {
+        val cookie = "${LoopbackTrustCore.PANEL_COOKIE}=${LoopbackTrustCore.panelSecret}"
+        val response = get("/", "Accept: text/html\\r\\nCookie: $cookie\\r\\n")
+
+        assertEquals(302, response.status)
+        assertTrue("the private panel cookie must not reach an unrelated app", seen.isEmpty())
+    }
+
+    @Test fun trustedPhonePanelOpensJDownloaderWithoutDashboardPassword() {
+        gate.stop()
+        gate = AppGate(
+            "JDownloader 2",
+            0,
+            app.localPort,
+            cookieName = "homedroid_session",
+            session = { false },
+            login = { _, _ -> Result.failure(Exception("password prompt must not be used by the phone panel")) },
+            panelAccess = true,
+            bindAddress = InetAddress.getLoopbackAddress(),
+        )
+        gate.start()
+
+        val cookie = "${LoopbackTrustCore.PANEL_COOKIE}=${LoopbackTrustCore.panelSecret}"
+        val response = get("/", "Accept: text/html\\r\\nCookie: $cookie\\r\\n")
+
+        assertEquals(200, response.status)
+        assertTrue(response.body.contains("app saw: GET /"))
+        assertEquals(1, seen.size)
+        assertFalse("the private trust cookie must never be forwarded into the app",
+            seen.last().contains(LoopbackTrustCore.PANEL_COOKIE))
+
+        val ordinaryBrowser = get("/", "Accept: text/html\\r\\n")
+        assertEquals(302, ordinaryBrowser.status)
+        assertEquals("only the trusted Homedroid panel bypasses the password", 1, seen.size)
+    }
+
     @Test fun anotherPortOfThisPhoneCannotPostTheLoginForm() {
         val form = "password=right&next=%2F"
         fun post(origin: String) = send("POST /__homedroid/login HTTP/1.1\r\nHost: phone:8384\r\nOrigin: $origin\r\nContent-Length: ${form.length}\r\n\r\n$form").status
