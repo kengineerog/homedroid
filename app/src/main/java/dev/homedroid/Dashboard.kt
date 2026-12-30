@@ -119,7 +119,8 @@ class Dashboard(private val ctx: Context) {
                 val check = gateAuths.getOrPut(app.id) { GateAuth(spec.auth, { spec.authFile?.let(::alpineFile) }, spec.internalPort) }
                 val gate = AppGate(app.name, app.port, spec.internalPort, check, spec.rewriteHost, COOKIE,
                     session = { r -> synchronized(auth) { auth.session(r.cookie(COOKIE)) } },
-                    login = ::gateLogin, allowed = firewall::allows, enforce = { app.id !in cfg.gateOff })
+                    login = ::gateLogin, allowed = firewall::allows, enforce = { app.id !in cfg.gateOff },
+                    panelAccess = app.id == "jdownloader2")
                 try {
                     gate.start()
                     gates[app.id] = gate
